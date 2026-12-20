@@ -206,13 +206,62 @@
     if (allowed.indexOf(v) < 0) v = allowed[0];
     if (App.cur && App.views[App.cur] && App.views[App.cur].leave) App.views[App.cur].leave();
     App.cur = v;
-    $$('.tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + v); });
+    markNav(v);
     document.body.dataset.view = v;
     var main = $('main'); main.innerHTML = '';
     window.scrollTo(0, 0);
     if (App.views[v]) App.views[v].render(main);
   }
   App.route = route;
+
+  /* ---------- navigation: top tabs on wide screens, a bottom bar on phones ---------- */
+  var IC = {
+    home: '<path d="M3.5 11 12 4l8.5 7v8.5a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+    scan: '<path d="M4 8.5V5a1 1 0 0 1 1-1h3.5M15.5 4H19a1 1 0 0 1 1 1v3.5M20 15.5V19a1 1 0 0 1-1 1h-3.5M8.5 20H5a1 1 0 0 1-1-1v-3.5M4 12h16"/>',
+    quizzes: '<rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M9.6 9.2a2.4 2.4 0 1 1 3.4 2.2c-.6.3-1 .8-1 1.5v.6M12 17v.01"/>',
+    classes: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><circle cx="17" cy="9" r="2.5"/><path d="M16.6 14.4c2.3.2 3.8 1.7 4.4 4.6"/>',
+    reports: '<path d="M5 20v-7M10.5 20V5M16 20v-10M3 20.5h18"/>',
+    settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+    screen: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/>',
+    more: '<circle cx="5.5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.8" fill="currentColor" stroke="none"/>'
+  };
+  App.icon = function (k) { return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[k] || '') + '</svg>'; };
+  var NAMES = { home: 'Home', play: 'Play', classes: 'Classes & cards', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scanner' };
+  var SHORT = { home: 'Home', play: 'Play', classes: 'Classes', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scan' };
+  var MORE = [['classes', 'Students, classes and printing the cards'], ['reports', 'Results of past games'], ['settings', 'Colours, fonts, bonuses, sound'], ['screen', 'The projector view of the game']];
+  function dockItem(v) { return '<a href="#' + v + '" data-v="' + v + '"><span class="ic">' + App.icon(v) + '</span><span class="lb">' + SHORT[v] + '</span></a>'; }
+  function renderDock() {
+    var d = $('.dock');
+    if (!d) { d = document.createElement('nav'); d.className = 'dock'; d.setAttribute('aria-label', 'Sections'); document.body.appendChild(d); }
+    d.innerHTML = App.owner
+      ? ['home', 'play', 'scan', 'quizzes'].map(dockItem).join('') + '<button type="button" class="moreb" aria-haspopup="dialog"><span class="ic">' + App.icon('more') + '</span><span class="lb">More</span></button>'
+      : ['scan', 'screen'].map(dockItem).join('');
+    var mb = d.querySelector('.moreb'); if (mb) mb.onclick = openMore;
+    markNav(App.cur);
+  }
+  function openMore() {
+    var old = $('.sheet'); if (old) { old.remove(); return; }
+    var sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-label', 'More sections');
+    var s = App.settings();
+    sh.innerHTML = '<div class="sheetbox"><span class="grab" aria-hidden="true"></span>' + (s.school ? '<p class="small muted" dir="auto" style="margin:0 0 10px;text-align:center">' + App.esc(s.school) + '</p>' : '') +
+      '<div class="sgrid">' + MORE.map(function (m) { return '<a href="#' + m[0] + '" class="stile' + (App.cur === m[0] ? ' on' : '') + '"><span class="ic">' + App.icon(m[0]) + '</span><b>' + NAMES[m[0]] + '</b><span class="small muted">' + m[1] + '</span></a>'; }).join('') + '</div></div>';
+    function close() { sh.classList.add('out'); setTimeout(function () { sh.remove(); }, 180); removeEventListener('keydown', esc); }
+    function esc(e) { if (e.key === 'Escape') close(); }
+    sh.addEventListener('click', function (e) { if (e.target === sh || e.target.closest('a')) close(); });
+    addEventListener('keydown', esc);
+    document.body.appendChild(sh);
+    var first = sh.querySelector('a'); if (first) first.focus({ preventScroll: true });
+  }
+  function markNav(v) {
+    $$('.tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + v); });
+    $$('.dock a').forEach(function (a) { var on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    var mb = $('.dock .moreb');
+    if (mb) { var inMore = MORE.some(function (m) { return m[0] === v; }); mb.classList.toggle('on', inMore); mb.querySelector('.lb').textContent = inMore ? SHORT[v] : 'More'; mb.querySelector('.ic').innerHTML = App.icon(inMore ? v : 'more'); }
+  }
+  // hide the bottom bar while typing on a phone, so it doesn't sit on the keyboard
+  document.addEventListener('focusin', function (e) { if (e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=color]),textarea,select,[contenteditable]')) document.body.classList.add('typing'); });
+  document.addEventListener('focusout', function () { setTimeout(function () { var a = document.activeElement; if (!a || !a.matches('input,textarea,select,[contenteditable]')) document.body.classList.remove('typing'); }, 60); });
 
   function renderHeader() {
     var s = App.settings();
@@ -222,6 +271,7 @@
       ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
       : [['scan', 'Scanner'], ['screen', 'Screen']];
     $('.tabs').innerHTML = tabs.map(function (t) { return '<a href="#' + t[0] + '"' + (App.cur === t[0] ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('');
+    renderDock();
     document.title = 'GishmaCard' + (s.school ? ' · ' + s.school : '');
     $('#modeLine').textContent = App.local ? (App.inClaude() ? 'Saved on this device only. Open it from your Claude account to share it between phones and the projector.' : 'Saved on this device only — this site isn’t connected to its database yet.') : (App.owner ? '' : 'You can scan cards. The principal runs the game and finishes each round.');
     $('#modeLine').hidden = !$('#modeLine').textContent;
