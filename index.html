@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ufaratzta — school card game</title>
+<meta name="claude:search" content="A classroom quiz game played with printed answer cards, like Plickers: students hold up a card turned to א, ב, ג or ד and teachers scan the room with a phone. Classes compete as teams on a projector leaderboard, with per-question points, streak and behaviour bonuses, Hebrew or English questions, printable cards and reports. Royal blue and gold with Hebrew lettering.">
+<meta name="theme-color" content="#1c3faa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ufaratzta">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700;900&family=Rubik:wght@400;500;600;700&family=Suez+One&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <a class="brand" href="#home" aria-label="Home">
+      <span class="blocks" aria-hidden="true"><i>א</i><i>ב</i><i>ג</i></span>
+      <span><b id="brandTitle">Ufaratzta</b><small id="brandSchool">Class card game</small></span>
+    </a>
+    <nav class="tabs" aria-label="Sections"></nav>
+    <claude-people></claude-people><claude-share></claude-share>
+    <span class="bsd" aria-label="B'siyata d'Shmaya">בס״ד</span>
+  </div>
+</header>
+<p class="mode" id="modeLine" hidden></p>
+<main></main>
+<script src="js/codes.js"></script>
+<script src="js/detector.js"></script>
+<script src="js/store.js"></script>
+<script src="js/config.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/app.js"></script>
+<script src="js/setup.js"></script>
+<script src="js/game.js"></script>
+<script src="js/scan.js"></script>
+<script src="js/reports.js"></script>
+</body>
+</html>

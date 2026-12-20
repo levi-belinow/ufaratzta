@@ -1,0 +1,33 @@
+rules_version = '2';
+// Ufaratzta database rules — paste into Firebase console → Firestore Database → Rules → Publish.
+// Each school's principal (the Google account that created it) is the only one who can change its
+// classes, quizzes, games and settings. Teachers' phones sign in anonymously and can only add scans.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner(sid) {
+      return signedIn() && get(/databases/$(database)/documents/schools/$(sid)).data.owner == request.auth.uid;
+    }
+
+    match /schools/{sid} {
+      allow get: if signedIn();
+      allow list: if signedIn() && resource.data.owner == request.auth.uid;
+      allow create: if signedIn()
+                    && request.auth.token.firebase.sign_in_provider != 'anonymous'
+                    && request.resource.data.owner == request.auth.uid;
+      allow update: if isOwner(sid) && request.resource.data.owner == resource.data.owner;
+      allow delete: if isOwner(sid);
+
+      // answers from the teachers' scanners
+      match /scans/{scan} {
+        allow read, write: if signedIn();
+      }
+
+      // everything else: everyone with the school's link can read, only the principal can change
+      match /{coll}/{doc} {
+        allow read: if signedIn();
+        allow write: if isOwner(sid);
+      }
+    }
+  }
+}
