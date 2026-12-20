@@ -4,7 +4,7 @@
    ONE STEP LEFT: replace PASTE_API_KEY_HERE below with the project's Web API key
    (Firebase console → Project settings → General → Your apps → Ufaratzta web → apiKey, it starts with "AIza").
    Keep the quotation marks around it. */
-var FIREBASE_API_KEY = "PASTE_API_KEY_HERE";
+var FIREBASE_API_KEY = "AIza";
 
 window.FIREBASE_CONFIG = /PASTE_API_KEY/.test(FIREBASE_API_KEY) ? null : {
   apiKey: FIREBASE_API_KEY,
