@@ -221,6 +221,7 @@
     markNav(v);
     document.body.dataset.view = v;
     var main = $('main'); main.innerHTML = '';
+    main.classList.add('fresh'); clearTimeout(route.t); route.t = setTimeout(function () { main.classList.remove('fresh'); }, 1100);
     window.scrollTo(0, 0);
     if (App.views[v]) App.views[v].render(main);
     if (window.Music) Music.refresh();

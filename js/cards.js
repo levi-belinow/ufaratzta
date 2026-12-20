@@ -84,8 +84,10 @@
   }
 
   // draw one card onto a 2D context whose units are PDF points
+  // card style: 'shapes' (colour + shapes), 'color' (coloured letters) or 'bw' (black letters only)
+  function styleOf(opt) { return opt && opt.style ? opt.style : opt && opt.color === false ? 'bw' : 'shapes'; }
   function drawCard(ctx, r, card, size, opt) {
-    var Lo = layout(r, size), c = Lo.c, color = !opt || opt.color !== false;
+    var Lo = layout(r, size), c = Lo.c, st = styleOf(opt);
     ctx.save();
     ctx.fillStyle = '#fff'; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.strokeStyle = brand().css; ctx.lineWidth = 1.6;
@@ -96,12 +98,14 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     Lo.letters.forEach(function (p, i) {
       ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(p[2] * Math.PI / 180);
-      // the shape: filled in colour, or a bold grey outline when printing without colour
-      tracePath(ctx, i, Lo.D);
-      if (color) { ctx.fillStyle = COLORS[i]; ctx.fill(); ctx.fillStyle = '#fff'; }
-      else { ctx.lineWidth = Lo.D * 0.07; ctx.strokeStyle = '#5c5c5c'; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fillStyle = '#3d3d3d'; }
-      ctx.font = '900 ' + (Lo.D * GLYPH[i].s) + 'px "Frank Ruhl Libre", serif';
-      ctx.fillText(LETTERS[i], 0, Lo.D * GLYPH[i].y); ctx.restore();
+      if (st === 'shapes') {
+        tracePath(ctx, i, Lo.D); ctx.fillStyle = COLORS[i]; ctx.fill(); ctx.fillStyle = '#fff';
+        ctx.font = '900 ' + (Lo.D * GLYPH[i].s) + 'px "Frank Ruhl Libre", serif'; ctx.fillText(LETTERS[i], 0, Lo.D * GLYPH[i].y);
+      } else {
+        ctx.fillStyle = st === 'color' ? COLORS[i] : '#2b2b2b';
+        ctx.font = '900 ' + (Lo.D * 1.02) + 'px "Frank Ruhl Libre", serif'; ctx.fillText(LETTERS[i], 0, Lo.D * 0.07);
+      }
+      ctx.restore();
     });
     ctx.fillStyle = '#333'; ctx.font = '700 ' + (c * 0.5) + 'px "Frank Ruhl Libre", serif';
     ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.direction = 'rtl'; ctx.fillText('בס״ד', Lo.bsd[0], Lo.bsd[1]);
@@ -188,10 +192,10 @@
     if (opt.fontHe) NAMEFONT = opt.fontHe;
     var bc = brand().rgb;
     return Promise.all([loadJsPdf(), fontsReady()]).then(function (r) {
-      var jsPDF = r[0].jsPDF, pg = pages(size, paper), color = opt.color !== false;
+      var jsPDF = r[0].jsPDF, pg = pages(size, paper), st = styleOf(opt);
       var doc = new jsPDF({ unit: 'pt', format: paper === 'a4' ? 'a4' : 'letter', orientation: pg.orient, compress: true });
       var per = pg.rects.length, L0 = layout(pg.rects[0], size), c = L0.c;
-      var letterImgs = LETTERS.map(function (t, i) { return textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * GLYPH[i].s, color ? '#ffffff' : '#3d3d3d', 0, L0.letters[i][2]); });
+      var letterImgs = LETTERS.map(function (t, i) { return st === 'shapes' ? textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * GLYPH[i].s, '#ffffff', 0, L0.letters[i][2]) : textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * 1.02, st === 'color' ? COLORS[i] : '#2b2b2b', 0, L0.letters[i][2]); });
       var rgb = COLORS.map(function (h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; });
       var bsd = textImg('בס״ד', '700', '"Frank Ruhl Libre", serif', c * 0.5, '#333333', 0, 0);
       var school = opt.school ? textImg(opt.school, '500', 'Rubik, sans-serif', c * 0.4, '#888888', L0.schoolMax, 0) : null;
@@ -208,9 +212,9 @@
           whiteRuns(card.number - 1).forEach(function (w) { doc.rect(Lo.mx + w[1] * Lo.c - 0.15, Lo.my + w[0] * Lo.c - 0.15, (w[2] - w[1] + 1) * Lo.c + 0.3, Lo.c + 0.3, 'F'); });
           letterImgs.forEach(function (im, j) {
             var p = Lo.letters[j];
-            pdfShape(doc, j, p, Lo.D, color ? rgb[j] : null);
+            if (st === 'shapes') pdfShape(doc, j, p, Lo.D, rgb[j]);
             // the letter sits a little lower inside the triangle and star, in the shape's own "down"
-            var a = p[2] * Math.PI / 180, dy = Lo.D * (GLYPH[j].y - 0.06 * GLYPH[j].s);
+            var a = p[2] * Math.PI / 180, dy = st === 'shapes' ? Lo.D * (GLYPH[j].y - 0.06 * GLYPH[j].s) : Lo.D * (0.07 - 0.06 * 1.02);
             doc.addImage(im.url, 'PNG', p[0] - im.w / 2 - Math.sin(a) * dy, p[1] - im.h / 2 + Math.cos(a) * dy, im.w, im.h, 'L' + j, 'FAST');
           });
           doc.addImage(bsd.url, 'PNG', Lo.bsd[0] - bsd.w, Lo.bsd[1] - bsd.h * 0.12, bsd.w, bsd.h, 'BSD', 'FAST');

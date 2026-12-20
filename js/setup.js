@@ -24,11 +24,12 @@
           ];
           var doneN = steps.filter(function (x) { return x.done; }).length;
           el.innerHTML =
-            '<section class="hero"><div>' +
+            '<section class="hero"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +
             '<div class="eyebrow" style="color:var(--acc)">' + (live ? 'A game is live' : doneN === 4 ? 'All set' : 'Getting started · ' + doneN + ' of 4 done') + '</div>' +
             '<h1>' + (live ? A.esc(live.title) : 'One card. Every kid. The whole school.') + '</h1>' +
             '<p>' + (live ? 'Question ' + (live.q + 1) + ' of ' + live.questions.length + ' — ' + A.phaseName(live.phase) + '.' : 'Students hold up their card with their answer — <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi> — on top. Teachers scan the room, and points go to each class.') + '</p>' +
-            '<div class="rowx"><a class="btn gold big" href="#play">' + (live ? 'Back to the game' : 'Start a game') + '</a>' + (live ? '<button class="btn glass" id="newGame">＋ New game</button>' : '') + '<a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>' +
+            (live ? '<div class="rowx"><a class="btn gold big" href="#play">▶ Continue the game</a><button class="btn white big" id="newGame">＋ Start a new game</button></div><div class="rowx" style="margin-top:10px"><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>'
+              : '<div class="rowx"><a class="btn gold big" href="#play">Start a game</a><button class="btn white big" id="impQuizHome">⇪ Import a quiz</button><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>') +
             (live ? '' : '<div class="progress" aria-label="Setup progress"><i style="width:' + (doneN * 25) + '%"></i></div>') +
             '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:250px;transform:rotate(-5deg)"></canvas></div></section>' +
             '<div class="steps">' + steps.map(function (x, i) {
@@ -50,6 +51,7 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           if ($('#newGame', el)) $('#newGame', el).onclick = A.newGame;
+          if ($('#impQuizHome', el)) $('#impQuizHome', el).onclick = function () { A.importQuiz(function (id) { A.pendingQuiz = id; A.go('play'); }); };
           var cv = $('#heroCard', el);
           if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe, color: s.cardColor !== false });
         }
@@ -164,7 +166,7 @@
             '<div class="f2"><div><label for="psz">Card size</label><select id="psz"><option value="std">Standard — 2 per sheet (half page each)</option><option value="big">Large — 1 per page (assemblies, big rooms)</option></select></div>' +
             '<div><label for="ppp">Paper</label><select id="ppp"><option value="letter">Letter</option><option value="a4">A4</option></select></div>' +
             '<div><label for="pex">Extra blank cards</label><input id="pex" type="number" min="0" max="200" value="0"></div></div>' +
-            '<label class="chk"><input type="checkbox" id="pcol"' + (s.cardColor !== false ? ' checked' : '') + '><span>Print in colour — א blue square, ב red circle, ג orange triangle, ד green star, just like the answers on the screen. Kids can go by the letter, the colour or the shape. (Off: grey outlines, same shapes.)</span></label>' +
+            '<label class="chk"><input type="checkbox" id="pcol"' + (s.cardColor !== false ? ' checked' : '') + '><span><b>Print in colour</b> — א blue square, ב red circle, ג orange triangle, ד green star, just like the answers on the screen, so kids can go by the letter, the colour or the shape. <span class="muted">Turn off for black &amp; white: just the letters, no shapes.</span></span></label>' +
             '<div class="printwrap"><canvas id="pprev" class="cardprev"></canvas>' +
             '<div class="tipcard"><span class="tt">🖨️ Print on cardstock</span><p>Use white <b>cardstock</b> (65–110 lb / 175–300 gsm) so the cards stay flat and last all year. Matte paper scans best — glossy paper and lamination can shine under the lights.</p><p>Print at <b>100% / actual size</b> (not “fit to page”). Standard cards print two to a sheet — cut along the dotted line.</p></div></div>' +
             '<p class="small muted" id="pmsg"></p>' +
@@ -255,6 +257,7 @@
             ql.appendChild(r);
           });
           $('#newQ', el).onclick = function () { var id = A.newId(), z = { title: '', lang: 'he', updated: Date.now(), questions: [newQuestion('he')] }; A.save('quizzes/' + id, z); z.id = id; openEditor(z); };
+          if (A.pendingEdit) { var pe = A.pendingEdit; A.pendingEdit = null; if (pe === 'new') $('#newQ', el).click(); else { var pz = A.S.quizzes.find(function (q) { return q.id === pe; }); if (pz) openEditor(pz); } }
           $('#impQ', el).onclick = function () {
             A.importQuestions(function (qs, title) {
               var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
@@ -266,7 +269,7 @@
         function openEditor(z) { editing = z.id; draft = A.clone(z); dirty = false; drawEditor(); }
         function drawEditor() {
           var z = draft;
-          el.innerHTML = '<div class="spread"><button class="btn sm ghost" id="back">← All quizzes</button><span class="small muted" id="savedMsg">Saves as you type</span></div>' +
+          el.innerHTML = '<div class="spread"><button class="btn sm ghost" id="back">← All quizzes</button><span class="rowx"><span class="small muted" id="savedMsg">Saves as you type</span><button class="btn sm gold" id="playQ">▶ Start a game with this quiz</button></span></div>' +
             '<div class="panel" style="margin-top:12px"><div class="f2"><div style="grid-column:span 2"><label for="qt">Quiz title</label><input id="qt" dir="auto" value="' + esc(z.title) + '" placeholder="Parshas Shemos quiz"></div>' +
             '<div><label>New questions in</label><div class="seg" id="ql"><button data-l="he"' + (z.lang !== 'en' ? ' class="on"' : '') + '>עברית</button><button data-l="en"' + (z.lang === 'en' ? ' class="on"' : '') + '>English</button></div></div></div>' +
             '<div class="rowx" style="margin-top:12px"><span class="small muted">All questions:</span><input id="allPts" type="number" min="0" style="width:110px" placeholder="points"><select id="allMode" style="width:auto">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm ghost" id="applyAll">Apply to all</button></div>' +
@@ -274,6 +277,12 @@
             '<div id="qs" style="margin-top:16px"></div>' +
             '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="paste">Paste questions</button><button class="btn ghost" id="impQ2">Import from a file</button></div>';
           $('#back', el).onclick = function () { flush(); drawList(); };
+          $('#playQ', el).onclick = function () {
+            flush();
+            if (!(draft.questions || []).some(function (q) { return q.text || A.qChoices(q).some(Boolean); })) { A.note('Add a question first.'); return; }
+            A.pendingQuiz = draft.id;
+            if (A.G.game && A.G.game.status === 'live') A.newGame(); else A.go('play');
+          };
           $('#qt', el).oninput = function (e) { z.title = e.target.value; persist(); };
           $$('#ql button', el).forEach(function (b) { b.onclick = function () { z.lang = b.dataset.l; persist(); $$('#ql button', el).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
           $('#applyAll', el).onclick = function () {

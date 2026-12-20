@@ -156,6 +156,15 @@
       default: return null;
     }
   };
+  /* quizzes from anywhere: write a new one, edit one, or import one */
+  A.newQuiz = function () { A.pendingEdit = 'new'; if (A.cur === 'quizzes') A.route(); else A.go('quizzes'); };
+  A.editQuiz = function (id) { A.pendingEdit = id; if (A.cur === 'quizzes') A.route(); else A.go('quizzes'); };
+  A.importQuiz = function (done) {
+    A.importQuestions(function (qs, title) {
+      var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
+      A.save('quizzes/' + id, z).then(function () { A.note('“' + title + '” is ready — ' + qs.length + ' questions'); A.confetti(1400); if (done) done(id); });
+    });
+  };
   /* start a new game while one is running: end it, or keep it to resume later */
   A.newGame = function () {
     var G0 = g();
@@ -204,12 +213,12 @@
           drawLive(G0);
         }
         var PLACES = ['1st place · מקום ראשון', '2nd place · מקום שני', '3rd place · מקום שלישי', '4th place', '5th place', '6th place', '7th place', '8th place', '9th place', '10th place'];
-        function optionsHtml() {
-          var s = A.settings(), be = s.boardEvery != null ? +s.boardEvery : 1, anon = s.anon !== false, pz = (s.prizes && s.prizes.length ? s.prizes : ['', '', '']).slice(0, 10);
+        function optionsHtml(keep) {
+          var s = A.settings(), be = keep ? keep.boardEvery : s.boardEvery != null ? +s.boardEvery : 1, anon = keep ? keep.anon : s.anon !== false, pz0 = keep ? keep.prizes : s.prizes, pz = (pz0 && pz0.length ? pz0.concat(pz0.length < 3 ? ['', '', ''].slice(pz0.length) : []) : ['', '', '']).slice(0, 10);
           return '<div class="gopts"><div class="f2"><div><label for="gbe">Leaderboard on the screen</label><select id="gbe">' +
             [[1, 'After every question'], [3, 'Every 3 questions'], [5, 'Every 5 questions'], [10, 'Every 10 questions'], [20, 'Every 20 questions'], [0, 'Only at the end']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === be ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
             '<div><label>Student names on the projector</label><div class="seg" id="ganon"><button type="button" data-v="1"' + (anon ? ' class="on"' : '') + '>Anonymous</button><button type="button" data-v="0"' + (!anon ? ' class="on"' : '') + '>Show who answered</button></div><div class="small muted" id="ganonh">' + anonHelp(anon) + '</div></div></div>' +
-            '<details class="prizes"' + (s.prizes && s.prizes.some(Boolean) ? ' open' : '') + '><summary><span class="pz-ic" aria-hidden="true">🏆</span><span><b>Prizes</b> <span class="muted">(optional)</span><span class="small muted" style="display:block">What the winning classes get — shown on the screen and printed on the certificates.</span></span></summary>' +
+            '<details class="prizes"' + (pz.some(Boolean) ? ' open' : '') + '><summary><span class="pz-ic" aria-hidden="true">🏆</span><span><b>Prizes</b> <span class="muted">(optional)</span><span class="small muted" style="display:block">What the winning classes get — shown on the screen and printed on the certificates.</span></span></summary>' +
             '<div class="stack" id="gpz" style="margin-top:10px">' + pz.map(prizeRow).join('') + '</div><button type="button" class="btn sm ghost" id="gpzadd" style="margin-top:8px">Add a place</button></details></div>';
         }
         function anonHelp(anon) { return anon ? 'The screen shows only how many answered. You still see every student’s answer on this page.' : 'The screen lists students’ names as they answer (never what they answered).'; }
@@ -225,25 +234,66 @@
           var on = $('#ganon .on', el);
           return { boardEvery: +$('#gbe', el).value, anon: on ? on.dataset.v === '1' : true, prizes: prizes };
         }
+        /* the start screen: 1 choose a quiz (import / write / pick), 2 choose classes, 3 options and start */
+        var selQ = null, form = null;
+        function saveForm() {
+          if (!$('#go', el) && !$('#qpick', el)) return;
+          form = { title: $('#gt', el) ? $('#gt', el).value : '', off: $$('.chip input[type=checkbox]', el).filter(function (i) { return !i.checked; }).map(function (i) { return i.value; }), opts: $('#gbe', el) ? readOptions() : null };
+        }
+        function quizCard(z) {
+          var n = (z.questions || []).length, on = z.id === selQ;
+          return '<label class="qcard' + (on ? ' on' : '') + '"><input type="radio" name="qsel" value="' + esc(z.id) + '"' + (on ? ' checked' : '') + '><span class="Llang' + (z.lang === 'en' ? '' : ' he') + '">' + (z.lang === 'en' ? 'E' : 'ע') + '</span>' +
+            '<span class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><span class="small muted" style="display:block">' + n + ' question' + (n === 1 ? '' : 's') + (z.updated ? ' · ' + new Date(z.updated).toLocaleDateString() : '') + '</span></span>' +
+            '<button type="button" class="btn sm ghost" data-edit="' + esc(z.id) + '">Edit</button></label>';
+        }
         function drawStart() {
-          var qz = A.S.quizzes, cl = A.S.classes;
-          el.innerHTML = '<h1>Start a game</h1>' +
-            (!qz.length || !cl.length ? '<div class="empty"><p>' + (!cl.length ? 'First add your classes.' : 'First write a quiz.') + '</p><a class="btn" href="#' + (!cl.length ? 'classes' : 'quizzes') + '">' + (!cl.length ? 'Add classes' : 'Write a quiz') + '</a></div>' :
-              '<div class="two"><div class="panel stack"><div><label for="gq">Quiz</label><select id="gq">' + qz.map(function (z) { return '<option value="' + esc(z.id) + '">' + esc(z.title || 'Untitled quiz') + ' (' + (z.questions || []).length + ')</option>'; }).join('') + '</select></div>' +
-              '<div><label for="gt">Game name (shown on the screen)</label><input id="gt" dir="auto" placeholder="Yud Shevat Farbrengen Quiz"></div>' +
-              '<div><label>Classes playing</label><div class="rowx">' + cl.map(function (c) { return '<label class="chip" style="margin:0"><input type="checkbox" checked value="' + esc(c.id) + '" style="width:auto;min-height:0"> <span class="dot" style="background:' + esc(c.color) + '"></span><span dir="auto">' + esc(c.name) + '</span> <span class="muted small">' + (c.students || []).length + '</span></label>'; }).join('') + '</div></div>' +
-              optionsHtml() +
-              '<button class="btn gold big" id="go">Start the game</button></div>' +
-              '<div class="panel"><h3>How a round works</h3><ol class="small" style="padding-inline-start:20px;margin:0"><li>Show the question — scanning opens on every teacher’s phone.</li><li>Teachers snap their classes; the screen counts answers live.</li><li><b>Finish round</b> — only you can do this. Late scans don’t count.</li><li><b>Reveal</b> — points, bonuses and streaks are added.</li><li><b>Leaderboard</b>, then the next question.</li></ol><p class="small muted" style="margin-top:10px">Give or take behaviour points any time from the scoreboard.</p></div></div>') +
+          saveForm();
+          var qz = A.S.quizzes.slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }), cl = A.S.classes;
+          if (A.pendingQuiz) { selQ = A.pendingQuiz; A.pendingQuiz = null; }
+          if (!qz.some(function (z) { return z.id === selQ; })) selQ = qz.length ? qz[0].id : null;
+          var off = form ? form.off : [];
+          el.innerHTML = '<h1>Start a new game</h1>' +
+            '<div class="startgrid"><div class="stack">' +
+            // step 1 — the quiz
+            '<div class="panel"><div class="stephd"><span class="stepn">1</span><h3>Choose a quiz</h3></div>' +
+            '<div class="qacts"><button type="button" class="qact main" id="qImp"><span class="qi">⇪</span><b>Import a quiz from a file</b><span class="small">Excel, Word, CSV or a ZIP with pictures</span></button>' +
+            '<button type="button" class="qact" id="qNew"><span class="qi">✎</span><b>Write a new quiz</b><span class="small">Type your own questions</span></button>' +
+            (qz.length ? '' : '<button type="button" class="qact" id="qSample"><span class="qi">★</span><b>Try the sample quiz</b><span class="small">6 questions to see how it works</span></button>') + '</div>' +
+            (qz.length ? '<p class="small muted" style="margin:14px 0 8px">…or use one of your quizzes:</p><div class="qpick" id="qpick">' + qz.map(quizCard).join('') + '</div>' : '') + '</div>' +
+            // step 2 — the classes
+            '<div class="panel"><div class="stephd"><span class="stepn">2</span><h3>Classes playing</h3></div>' +
+            (cl.length ? '<div class="rowx">' + cl.map(function (c) { return '<label class="chip" style="margin:0"><input type="checkbox"' + (off.indexOf(c.id) < 0 ? ' checked' : '') + ' value="' + esc(c.id) + '" style="width:auto;min-height:0"> <span class="dot" style="background:' + esc(c.color) + '"></span><span dir="auto">' + esc(c.name) + '</span> <span class="muted small">' + (c.students || []).length + '</span></label>'; }).join('') + '</div>'
+              : '<p class="muted" style="margin:0 0 10px">No classes yet — add your students first.</p><div class="rowx"><button type="button" class="btn" id="cImp">Import a student list</button><a class="btn ghost" href="#classes">Add classes by hand</a></div>') + '</div>' +
+            // step 3 — options and start
+            '<div class="panel stack"><div class="stephd"><span class="stepn">3</span><h3>Name it and start</h3></div>' +
+            '<div><label for="gt">Game name (shown on the screen)</label><input id="gt" dir="auto" placeholder="Yud Shevat Farbrengen Quiz" value="' + esc(form ? form.title : '') + '"></div>' +
+            optionsHtml(form && form.opts) +
+            '<button class="btn gold big" id="go"' + (selQ && cl.length ? '' : ' disabled') + '>Start the game</button>' + (selQ && cl.length ? '' : '<p class="small muted" style="margin:0">' + (!selQ ? 'Choose or import a quiz first.' : 'Add your classes first.') + '</p>') + '</div>' +
+            '</div><div class="panel howpanel"><h3>How a round works</h3><ol class="small" style="padding-inline-start:20px;margin:0"><li>Show the question — scanning opens on every teacher’s phone.</li><li>Teachers snap their classes; the screen counts answers live.</li><li><b>Finish round</b> — only you can do this. Late scans don’t count.</li><li><b>Reveal</b> — points, bonuses and streaks are added.</li><li><b>Leaderboard</b>, then the next question.</li></ol><p class="small muted" style="margin-top:10px">Give or take behaviour points any time from the scoreboard.</p></div></div>' +
             recent();
+          // quiz actions
+          $('#qImp', el).onclick = function () {
+            A.importQuestions(function (qs, title) {
+              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
+              saveForm(); selQ = id;
+              A.save('quizzes/' + id, z).then(function () { A.note('“' + title + '” is ready — ' + qs.length + ' questions'); A.confetti(1400); drawStart(); });
+            });
+          };
+          $('#qNew', el).onclick = function () { A.newQuiz(); };
+          if ($('#qSample', el)) $('#qSample', el).onclick = function () { var id = A.newId(); saveForm(); selQ = id; A.save('quizzes/' + id, A.sampleQuiz()).then(drawStart); };
+          if ($('#cImp', el)) $('#cImp', el).onclick = A.importStudents;
+          $$('[name=qsel]', el).forEach(function (r) { r.onchange = function () { selQ = r.value; $$('.qcard', el).forEach(function (c) { c.classList.toggle('on', c.querySelector('input').checked); }); var g0 = $('#go', el); if (g0 && cl.length) g0.disabled = false; }; });
+          $$('[data-edit]', el).forEach(function (b) { b.onclick = function (e) { e.preventDefault(); A.editQuiz(b.dataset.edit); }; });
           var go = $('#go', el);
-          if (go) go.onclick = function () {
+          go.onclick = function () {
             var ids = $$('.chip input[type=checkbox]', el).filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
             if (!ids.length) { A.note('Pick at least one class.'); return; }
-            var quiz = qz.find(function (z) { return z.id === $('#gq', el).value; });
-            if (!quiz || !(quiz.questions || []).length) { A.note('That quiz has no questions yet.'); return; }
+            var quiz = qz.find(function (z) { return z.id === selQ; });
+            if (!quiz) { A.note('Choose a quiz first.'); return; }
+            if (!(quiz.questions || []).length) { A.note('That quiz has no questions yet.'); return; }
             var o = readOptions(), st = A.settings();
             if (st.boardEvery !== o.boardEvery || st.anon !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes)) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon: o.anon, prizes: o.prizes }));
+            form = null;
             A.run(go, function () { return H.start(quiz.id, ids, $('#gt', el).value.trim(), o); });
           };
           bindOptions();
@@ -384,7 +434,7 @@
           if (!G0) return;
           var Q = G0.questions[G0.q] || {};
           // pictures
-          var im = root.querySelector('[data-qimg]'); if (im) A.image(Q.img).then(function (u) { if (u) im.src = u; else im.remove(); });
+          var im = root.querySelector('[data-qimg]'); if (im) A.image(Q.img).then(function (u) { if (u) { im.onload = function () { im.closest('.qpic').classList.add('in'); }; im.src = u; } else { var f = im.closest('.qwrap'); im.closest('.qpic').remove(); if (f) f.classList.remove('img'); } });
           // reveal bars grow
           setTimeout(function () { $$('[data-w]', root).forEach(function (f) { f.style.width = f.dataset.w + '%'; }); }, 80);
           countUp(root);
@@ -399,16 +449,19 @@
           if (G0.phase === 'end' && confettiOn !== G0.id + 'end') { confettiOn = G0.id + 'end'; confetti(7000); }
           else if (G0.phase === 'reveal' && G0.last && (G0.last.bonuses || []).some(function (b) { return /Achdus/.test(b.why); }) && confettiOn !== G0.id + 'r' + G0.q) { confettiOn = G0.id + 'r' + G0.q; confetti(3500); }
         }
-        function qBlock(G0, Q) {
+        // the question, with its picture beside it (on the left for Hebrew, on the right for English)
+        function qBlock(G0, Q, rev) {
           var heb = Q.lang !== 'en', dir = heb ? 'rtl' : 'ltr', ff = esc(Fonts.forText(heb ? 'he' : 'en', fontsOf(G0)));
-          return '<div class="qwrap' + (Q.img ? ' img' : '') + '" dir="' + dir + '"><div class="qtext" style="font-family:' + ff + '">' + esc(Q.text) + '</div>' + (Q.img ? '<img data-qimg alt="">' : '') + '</div>';
+          return '<div class="qwrap' + (Q.img ? ' img' : '') + (rev ? ' rev' : '') + '" dir="' + dir + '"><div class="qtext" style="font-family:' + ff + '">' + esc(Q.text) + '</div>' +
+            (Q.img ? '<figure class="qpic"><img data-qimg alt=""></figure>' : '') + '</div>';
         }
         function tiles(G0, Q, last) {
           var ch = A.qChoices(Q), heb = Q.lang !== 'en', ff = esc(Fonts.forText(heb ? 'he' : 'en', fontsOf(G0)));
           var reveal = !!last, counts = last ? last.counts : null, tot = counts ? counts.reduce(function (a, b) { return a + b; }, 0) : 0, right = Q.kind === 'survey' ? [] : (Q.correct || []);
-          return '<div class="opts" dir="' + (heb ? 'rtl' : 'ltr') + '" style="font-family:' + ff + '">' + ch.map(function (c, j) {
+          // always א ב ג ד from the right: א top right, ב top left, ג bottom right, ד bottom left — in Hebrew and English quizzes alike
+          return '<div class="opts" dir="rtl" style="font-family:' + ff + '">' + ch.map(function (c, j) {
             var win = reveal && right.indexOf(j) >= 0, dim = reveal && right.length && !win, pct = counts && tot ? Math.round(counts[j] * 100 / tot) : 0;
-            return '<div class="opt c' + j + (win ? ' win' : '') + (dim ? ' dim' : '') + '">' + (counts ? '<span class="fill" data-w="' + pct + '"></span>' : '') + '<span class="lt s' + j + '"><i>' + LET[j] + '</i></span><span class="tx">' + esc(c) + '</span>' +
+            return '<div class="opt c' + j + (win ? ' win' : '') + (dim ? ' dim' : '') + '" dir="' + (heb ? 'rtl' : 'ltr') + '">' + (counts ? '<span class="fill" data-w="' + pct + '"></span>' : '') + '<span class="lt s' + j + '"><i>' + LET[j] + '</i></span><span class="tx">' + esc(c) + '</span>' +
               (counts ? '<span class="cnt">' + (win ? '<span class="tick">✓</span>' : '') + counts[j] + '</span>' : '') + '</div>';
           }).join('') + '</div>';
         }
@@ -419,7 +472,7 @@
           if (G0.phase === 'end') return finale(G0);
           var last = G0.phase === 'reveal' && G0.last && G0.last.q === G0.q ? G0.last : null;
           if (last) {
-            return qBlock(G0, Q) + tiles(G0, Q, last) + '<div class="counts">' + ranked(G0).map(function (c, i) {
+            return qBlock(G0, Q, true) + tiles(G0, Q, last) + '<div class="counts">' + ranked(G0).map(function (c, i) {
               var p = last.per[c.id] || { pts: 0, bonus: 0, ok: 0, n: c.n }, pct = p.n ? Math.round(p.ok * 100 / p.n) : 0;
               return '<div class="ccard" style="animation-delay:' + (0.3 + i * 0.06) + 's"><div class="spread"><bdi class="n">' + esc(c.name) + '</bdi><span class="plus" data-plus="1" data-from="0" data-to="' + (p.pts + p.bonus) + '">+0</span></div><div style="opacity:.85">' + pct + '% correct</div><div class="bar"><i data-w="' + pct + '" style="width:0"></i></div></div>';
             }).join('') + '</div>' + ((last.bonuses || []).length ? '<div class="bonuses">' + last.bonuses.map(function (b, i) { return '<span style="animation-delay:' + (0.6 + i * 0.1) + 's"><b>+' + b.pts + '</b> ' + A.bdi(cls(G0, b.c).name) + ' · ' + A.bdi(b.why) + '</span>'; }).join('') + '</div>' : '');
