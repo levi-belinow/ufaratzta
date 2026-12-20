@@ -71,11 +71,12 @@
           var st = A.allStudents();
           el.innerHTML =
             '<div class="spread"><div><h1>Classes & cards</h1><p class="muted">Each class plays as a team. Card numbers are unique across the whole school, so any teacher can scan any card.</p></div>' +
-            '<div class="rowx"><button class="btn ghost" id="addClass">Add a class</button><button class="btn gold" id="print"' + (st.length ? '' : ' disabled') + '>Print cards</button></div></div>' +
-            (A.S.classes.length ? '<div class="list" id="clist"></div>' : '<div class="empty"><h3>No classes yet</h3><p>Add a class, then paste in the names — Hebrew or English.</p><button class="btn" id="addClass2">Add the first class</button></div>');
+            '<div class="rowx"><button class="btn ghost" id="impS">Import from a file</button><button class="btn ghost" id="addClass">Add a class</button><button class="btn gold" id="print"' + (st.length ? '' : ' disabled') + '>Print cards</button></div></div>' +
+            (A.S.classes.length ? '<div class="list" id="clist"></div>' : '<div class="empty"><h3>No classes yet</h3><p>Drop in the list from the office (Excel, CSV or Word), or add a class and paste the names.</p><div class="rowx" style="justify-content:center"><button class="btn" id="impS2">Import a student list</button><button class="btn ghost" id="addClass2">Add a class</button></div></div>');
           var list = $('#clist', el);
           if (list) A.S.classes.forEach(function (c) { list.appendChild(classRow(c)); });
           $('#addClass', el).onclick = addClass; if ($('#addClass2', el)) $('#addClass2', el).onclick = addClass;
+          $('#impS', el).onclick = A.importStudents; if ($('#impS2', el)) $('#impS2', el).onclick = A.importStudents;
           $('#print', el).onclick = printDialog;
         }
         function classRow(c) {
@@ -233,7 +234,7 @@
         function drawList() {
           editing = null; draft = null;
           el.innerHTML = '<div class="spread"><div><h1>Quizzes</h1><p class="muted">Write questions in Hebrew or English. Each question has its own points and marking.</p></div>' +
-            '<div class="rowx"><button class="btn ghost" id="sample">Add sample quiz</button><button class="btn" id="newQ">New quiz</button></div></div>' +
+            '<div class="rowx"><button class="btn ghost" id="sample">Add sample quiz</button><button class="btn ghost" id="impQ">Import from a file</button><button class="btn" id="newQ">New quiz</button></div></div>' +
             (A.S.quizzes.length ? '<div class="list" id="qlist"></div>' : '<div class="empty"><h3>No quizzes yet</h3><p>Start one from scratch, or add the sample to see how it works.</p></div>');
           var ql = $('#qlist', el);
           A.S.quizzes.forEach(function (z) {
@@ -247,6 +248,12 @@
             ql.appendChild(r);
           });
           $('#newQ', el).onclick = function () { var id = A.newId(), z = { title: '', lang: 'he', updated: Date.now(), questions: [newQuestion('he')] }; A.save('quizzes/' + id, z); z.id = id; openEditor(z); };
+          $('#impQ', el).onclick = function () {
+            A.importQuestions(function (qs, title) {
+              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
+              A.save('quizzes/' + id, z).then(function () { A.note(qs.length + ' questions imported'); z.id = id; openEditor(z); });
+            });
+          };
           $('#sample', el).onclick = function () { A.save('quizzes/' + A.newId(), A.sampleQuiz()).then(function () { A.note('Sample quiz added'); }); };
         }
         function openEditor(z) { editing = z.id; draft = A.clone(z); dirty = false; drawEditor(); }
@@ -258,7 +265,7 @@
             '<div class="rowx" style="margin-top:12px"><span class="small muted">All questions:</span><input id="allPts" type="number" min="0" style="width:110px" placeholder="points"><select id="allMode" style="width:auto">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm ghost" id="applyAll">Apply to all</button></div>' +
             '<div class="rowx" style="margin-top:12px"><span class="small muted">Fonts for this quiz:</span><button class="btn sm ghost" id="qfHe">Hebrew: <b>' + esc(z.fontHe || 'school default') + '</b></button><button class="btn sm ghost" id="qfEn">English: <b>' + esc(z.fontEn || 'school default') + '</b></button>' + (z.fontHe || z.fontEn ? '<button class="btn sm ghost" id="qfReset">Use the school fonts</button>' : '') + '</div></div>' +
             '<div id="qs" style="margin-top:16px"></div>' +
-            '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="paste">Paste questions</button></div>';
+            '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="paste">Paste questions</button><button class="btn ghost" id="impQ2">Import from a file</button></div>';
           $('#back', el).onclick = function () { flush(); drawList(); };
           $('#qt', el).oninput = function (e) { z.title = e.target.value; persist(); };
           $$('#ql button', el).forEach(function (b) { b.onclick = function () { z.lang = b.dataset.l; persist(); $$('#ql button', el).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
@@ -269,6 +276,7 @@
           };
           $('#addQ', el).onclick = function () { z.questions.push(newQuestion(z.lang)); persist(); drawQs(); var last = $$('#qs .q', el).pop(); if (last) { last.scrollIntoView({ block: 'center' }); last.querySelector('textarea').focus(); } };
           $('#paste', el).onclick = pasteDialog;
+          $('#impQ2', el).onclick = function () { A.importQuestions(function (qs) { draft.questions = draft.questions.concat(qs); persist(); drawQs(); A.note(qs.length + ' questions added'); }); };
           $('#qfHe', el).onclick = function () { A.fontDialog('he', z.fontHe || A.settings().fontHe, function (n) { z.fontHe = n; persist(); drawEditor(); }); };
           $('#qfEn', el).onclick = function () { A.fontDialog('en', z.fontEn || A.settings().fontEn, function (n) { z.fontEn = n; persist(); drawEditor(); }); };
           if ($('#qfReset', el)) $('#qfReset', el).onclick = function () { z.fontHe = ''; z.fontEn = ''; persist(); drawEditor(); };
