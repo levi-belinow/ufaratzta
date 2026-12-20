@@ -28,7 +28,7 @@
             '<div class="eyebrow" style="color:var(--acc)">' + (live ? 'A game is live' : doneN === 4 ? 'All set' : 'Getting started · ' + doneN + ' of 4 done') + '</div>' +
             '<h1>' + (live ? A.esc(live.title) : 'One card. Every kid. The whole school.') + '</h1>' +
             '<p>' + (live ? 'Question ' + (live.q + 1) + ' of ' + live.questions.length + ' — ' + A.phaseName(live.phase) + '.' : 'Students hold up their card with their answer — <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi> — on top. Teachers scan the room, and points go to each class.') + '</p>' +
-            '<div class="rowx"><a class="btn gold big" href="#play">' + (live ? 'Back to the game' : 'Start a game') + '</a><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>' +
+            '<div class="rowx"><a class="btn gold big" href="#play">' + (live ? 'Back to the game' : 'Start a game') + '</a>' + (live ? '<button class="btn glass" id="newGame">＋ New game</button>' : '') + '<a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>' +
             (live ? '' : '<div class="progress" aria-label="Setup progress"><i style="width:' + (doneN * 25) + '%"></i></div>') +
             '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:250px;transform:rotate(-5deg)"></canvas></div></section>' +
             '<div class="steps">' + steps.map(function (x, i) {
@@ -49,6 +49,7 @@
             $('#tcopy', el).onclick = function () { cp(A.link('scan')); };
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
+          if ($('#newGame', el)) $('#newGame', el).onclick = A.newGame;
           var cv = $('#heroCard', el);
           if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe, color: s.cardColor !== false });
         }

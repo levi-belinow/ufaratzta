@@ -156,6 +156,23 @@
       default: return null;
     }
   };
+  /* start a new game while one is running: end it, or keep it to resume later */
+  A.newGame = function () {
+    var G0 = g();
+    if (!G0 || G0.status !== 'live') { return H.leave().then(function () { A.go('play'); }); }
+    A.modal('<h2 style="margin-top:0">Start a new game?</h2><p><b dir="auto">' + esc(G0.title) + '</b> is still running — question ' + (G0.q + 1) + ' of ' + G0.questions.length + '.</p>' +
+      '<div class="stack" style="margin-top:14px"><button class="btn gold big" data-ng="end">End it and start a new game</button>' +
+      '<button class="btn ghost" data-ng="keep">Keep it for later, start a new game</button>' +
+      '<p class="small muted" style="margin:0">Ended games keep their results in Reports. A game you keep for later stays under “Recent games” on the Play page with a Resume button.</p>' +
+      '<div class="rowx end"><button class="btn ghost" data-close>Cancel</button></div></div>', function (box, close) {
+      $$('[data-ng]', box).forEach(function (b) {
+        b.onclick = function () {
+          close();
+          A.run(null, function () { return (b.dataset.ng === 'end' ? H.end() : Promise.resolve()).then(function () { return H.leave(); }).then(function () { A.go('play'); A.note('Choose a quiz and classes for the new game'); }); });
+        };
+      });
+    });
+  };
   A.phaseName = function (p) { return { lobby: 'Getting ready', open: 'Scanning open', closed: 'Round finished', reveal: 'Answer shown', board: 'Leaderboard', end: 'Game over' }[p] || p; };
   A.run = function (btn, fn) {
     if (btn) btn.disabled = true;
@@ -260,7 +277,7 @@
           var total = Object.keys(roster).length, scanners = new Set(A.G.scans.map(function (s) { return s.by + s.dev; })).size;
           var showQ = G0.phase !== 'lobby';
           el.innerHTML =
-            '<div class="spread"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><div class="rowx"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button></div></div>' +
+            '<div class="spread"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><div class="rowx"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm gold" id="newG2">＋ New game</button></div></div>' +
             '<div class="two" style="margin-top:14px"><div class="stack">' +
             '<div class="panel white"><div class="spread"><span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + A.phaseName(G0.phase) + '</span><span class="muted">Question ' + (G0.q + 1) + ' of ' + G0.questions.length + '</span><span class="timer" id="tmr" hidden></span></div>' +
             (showQ ? '<p class="qtext ' + (Q.lang !== 'en' ? 'heb' : '') + '" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '" style="font-size:26px;color:var(--ink);margin:14px 0">' + esc(Q.text) + '</p>' +
@@ -285,6 +302,7 @@
           if ($('#alt', el)) $('#alt', el).onclick = function () { A.run(this, A.altAction(G0)[1]); };
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
+          $('#newG2', el).onclick = A.newGame;
           $('#endG', el).onclick = function () { A.confirm('End the game now?', 'End game', function () { H.end(); }); };
           $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
           $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
