@@ -1,0 +1,372 @@
+/* Core: start-up, data subscriptions, shared helpers, routing. */
+(function () {
+  'use strict';
+  var HEB = /[\u0590-\u05FF]/;
+  var LET = ['א', 'ב', 'ג', 'ד'];
+  var COLORS = ['#2b57d9', '#e5395a', '#f0a00a', '#0d9e9b', '#7a3fd1', '#ff7a1a', '#c2185b', '#1c8fd6', '#8d5a2b', '#5b6b00'];
+  var DEFAULTS = {
+    title: 'Ufaratzta', school: '',
+    defPoints: 100, defMode: 'percent',
+    streakN: 3, streakPts: 5, achdusPts: 20, allAnsweredPts: 5, roundWinPts: 10,
+    lockFirst: false, showNames: true,
+    behaviors: [
+      { label: 'Great behavior · התנהגות טובה', pts: 5 },
+      { label: 'Derech eretz · דרך ארץ', pts: 5 },
+      { label: 'Helping a friend · אהבת ישראל', pts: 5 },
+      { label: 'Sitting nicely · ישיבה יפה', pts: 3 },
+      { label: 'Quiet & ready · מוכנים', pts: 3 },
+      { label: 'Too much standing · עמידה', pts: -3 },
+      { label: 'Calling out · צעקות', pts: -3 },
+      { label: 'Not listening · לא מקשיבים', pts: -2 }
+    ]
+  };
+
+  function $(s, el) { return (el || document).querySelector(s); }
+  function $$(s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function bdi(s) { return '<bdi>' + esc(s) + '</bdi>'; }
+  function dirOf(s) { return HEB.test(s || '') ? 'rtl' : 'ltr'; }
+  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+  function deviceId() {
+    var k = 'ufz-device', v = null;
+    try { v = localStorage.getItem(k); } catch (e) { }
+    if (!v) { v = Math.random().toString(36).slice(2, 8); try { localStorage.setItem(k, v); } catch (e) { } }
+    return v;
+  }
+  function safeSeg(s) { return String(s).replace(/[^A-Za-z0-9_\-.~:@+]/g, '-').slice(0, 60) || 'x'; }
+
+  var App = window.App = {
+    LET: LET, COLORS: COLORS, DEFAULTS: DEFAULTS,
+    $: $, $$: $$, esc: esc, bdi: bdi, dirOf: dirOf, clone: clone, HEB: HEB,
+    db: null, local: false, owner: false, uid: 'local', dev: deviceId(), user: null, downloads: null,
+    S: { settings: clone(DEFAULTS), classes: [], quizzes: [], games: [], live: null, ready: {} },
+    G: { gid: null, game: null, results: null, scans: [], gr: null },
+    views: {}, cur: null, ev: {}
+  };
+
+  App.on = function (k, f) { (App.ev[k] = App.ev[k] || []).push(f); return function () { App.ev[k] = App.ev[k].filter(function (x) { return x !== f; }); }; };
+  App.emit = function (k) { (App.ev[k] || []).slice().forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); };
+
+  App.note = function (msg, ms) {
+    var n = document.createElement('div'); n.className = 'note'; n.textContent = msg; document.body.appendChild(n);
+    setTimeout(function () { n.remove(); }, ms || 2600);
+  };
+
+  App.modal = function (html, onMount) {
+    var m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = '<div class="box" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(m);
+    function close() { m.remove(); document.removeEventListener('keydown', key); }
+    function key(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', key);
+    m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) close(); });
+    if (onMount) onMount(m.firstChild, close);
+    var f = m.querySelector('input,select,textarea,button'); if (f) f.focus();
+    return close;
+  };
+  App.confirm = function (msg, yes, cb) {
+    App.modal('<h3>' + esc(msg) + '</h3><div class="rowx end" style="margin-top:16px"><button class="btn ghost" data-close>Cancel</button><button class="btn red" data-yes>' + esc(yes || 'Delete') + '</button></div>', function (box, close) {
+      box.querySelector('[data-yes]').onclick = function () { close(); cb(); };
+    });
+  };
+
+  /* writes: one at a time per document, in order */
+  var chains = {};
+  App.save = function (path, data, how) {
+    how = how || 'set';
+    var prev = chains[path] || Promise.resolve();
+    var p = prev.catch(function () { }).then(function () {
+      var ref = App.db.doc(path);
+      var go = function () { return how === 'delete' ? ref.delete() : how === 'update' ? ref.update(data) : ref.set(data); };
+      return go().catch(function (e) {
+        if (e && e.code === 'unavailable') return new Promise(function (r) { setTimeout(r, 400 + Math.random() * 600); }).then(go);
+        throw e;
+      });
+    });
+    chains[path] = p;
+    p.catch(function (e) {
+      console.error('save failed', path, e);
+      var c = e && e.code;
+      App.note(c === 'invalid_argument' || c === 'permission-denied' ? 'Not saved: this account can’t change that.' : c === 'quota_exceeded' ? 'Not saved: storage is full. Delete old games in Reports.' : 'Not saved — check the connection and try again.', 4000);
+    });
+    return p;
+  };
+  App.newId = function () { return Store.uid(); };
+
+  App.settings = function () { var s = App.S.settings || {}; var o = clone(DEFAULTS); Object.keys(s).forEach(function (k) { if (s[k] !== undefined) o[k] = s[k]; }); return o; };
+
+  /* students across all classes */
+  App.allStudents = function () {
+    var out = [];
+    App.S.classes.forEach(function (c) { (c.students || []).forEach(function (s) { out.push({ id: s.id, name: s.name, card: s.card, cid: c.id, cname: c.name, color: c.color }); }); });
+    return out;
+  };
+  App.freeCards = function (n, taken) {
+    var used = new Set(taken || App.allStudents().map(function (s) { return s.card; })), out = [];
+    for (var i = 1; i <= 1000 && out.length < n; i++) if (!used.has(i)) { out.push(i); used.add(i); }
+    return out;
+  };
+
+  /* ---------- subscriptions ---------- */
+  function watchCol(name, key, after) {
+    var t = setTimeout(function () { if (!App.S.ready[key]) App.emit('slow'); }, 10000);
+    App.db.collection(name).onSnapshot(function (snap) {
+      App.S[key] = snap.docs.map(function (d) { var o = d.data() || {}; o.id = d.id; return o; });
+      if (after) after();
+      if (!snap.metadata || !snap.metadata.fromCache) { App.S.ready[key] = true; clearTimeout(t); }
+      App.emit(key);
+    }, function (e) { clearTimeout(t); console.error(name, e); App.S.ready[key] = true; App.emit(key); });
+  }
+  function sortClasses() { App.S.classes.sort(function (a, b) { return (a.order || 0) - (b.order || 0) || String(a.name).localeCompare(String(b.name)); }); }
+
+  App.watchGame = function (gid) {
+    if (App.G.gid === gid) return;
+    if (App.G.unsub) App.G.unsub.forEach(function (u) { u(); });
+    App.G = { gid: gid, game: null, results: null, scans: [], gr: null, unsub: [] };
+    App.emit('game');
+    if (!gid) return;
+    App.G.unsub.push(App.db.doc('games/' + gid).onSnapshot(function (s) {
+      App.G.game = s.exists ? Object.assign(s.data(), { id: gid }) : null;
+      watchScans();
+      App.emit('game');
+    }, function (e) { console.error(e); }));
+    App.G.unsub.push(App.db.doc('results/' + gid).onSnapshot(function (s) {
+      App.G.results = s.exists ? s.data() : null; App.emit('results');
+    }, function (e) { console.error(e); }));
+  };
+  function watchScans() {
+    var g = App.G.game, gr = g && g.status === 'live' ? App.G.gid + ':' + g.q : null;
+    if (gr === App.G.gr) return;
+    if (App.G.unsubScans) App.G.unsubScans();
+    App.G.gr = gr; App.G.scans = []; App.G.unsubScans = null;
+    if (!gr) { App.emit('scans'); return; }
+    App.G.unsubScans = App.db.collection('scans').where('gr', '==', gr).onSnapshot(function (snap) {
+      App.G.scans = snap.docs.map(function (d) { var o = d.data() || {}; o._id = d.id; return o; });
+      App.emit('scans');
+    }, function (e) { console.error(e); });
+  }
+
+  /* merged answers for the current round: {card: [answer, time]} */
+  App.merged = function () {
+    var g = App.G.game, out = {}, lockFirst = g && g.cfg && g.cfg.lockFirst;
+    App.G.scans.forEach(function (sd) {
+      var a = sd.a || {};
+      Object.keys(a).forEach(function (card) {
+        var v = a[card]; if (!v) return;
+        var cur = out[card];
+        if (!cur || (lockFirst ? v[1] < cur[1] : v[1] > cur[1])) out[card] = v;
+      });
+    });
+    return out;
+  };
+
+  App.scanDocId = function (gr) { return 'scans/' + safeSeg(gr.replace(':', '_') + '_' + App.uid + '_' + App.dev); };
+
+  /* ---------- routing ---------- */
+  var OWNER_VIEWS = ['home', 'classes', 'quizzes', 'play', 'screen', 'scan', 'reports', 'settings'];
+  var GUEST_VIEWS = ['scan', 'screen', 'home'];
+  App.go = function (v) { if (location.hash !== '#' + v) location.hash = v; else route(); };
+  function route() {
+    var allowed = App.owner ? OWNER_VIEWS : GUEST_VIEWS;
+    var v = (location.hash || '').replace('#', '') || (App.owner ? 'home' : 'scan');
+    if (allowed.indexOf(v) < 0) v = allowed[0];
+    if (App.cur && App.views[App.cur] && App.views[App.cur].leave) App.views[App.cur].leave();
+    App.cur = v;
+    $$('.tabs a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + v); });
+    document.body.dataset.view = v;
+    var main = $('main'); main.innerHTML = '';
+    window.scrollTo(0, 0);
+    if (App.views[v]) App.views[v].render(main);
+  }
+  App.route = route;
+
+  function renderHeader() {
+    var s = App.settings();
+    $('#brandTitle').textContent = s.title || 'Ufaratzta';
+    $('#brandSchool').textContent = s.school || 'Class card game';
+    var tabs = App.owner
+      ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
+      : [['scan', 'Scanner'], ['screen', 'Screen']];
+    $('.tabs').innerHTML = tabs.map(function (t) { return '<a href="#' + t[0] + '"' + (App.cur === t[0] ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('');
+    document.title = (s.title || 'Ufaratzta') + (s.school ? ' · ' + s.school : '');
+    $('#modeLine').textContent = App.local ? (App.inClaude() ? 'Saved on this device only. Open it from your Claude account to share it between phones and the projector.' : 'Saved on this device only — this site isn’t connected to its database yet.') : (App.owner ? '' : 'You can scan cards. The principal runs the game and finishes each round.');
+    $('#modeLine').hidden = !$('#modeLine').textContent;
+  }
+  App.renderHeader = renderHeader;
+
+  /* ---------- start ---------- */
+  function withTimeout(p, ms) { return Promise.race([p, new Promise(function (r) { setTimeout(function () { r('timeout'); }, ms); })]); }
+
+  function useLocal() {
+    App.local = true; App.db = Store.LocalDB('ufz-data'); App.owner = true; App.uid = 'local';
+  }
+
+  async function start() {
+    var main = $('main');
+    main.innerHTML = '<div class="loading"><div class="blocks" aria-hidden="true"><i>א</i><i>ב</i><i>ג</i></div><p class="muted" id="bootMsg">Connecting…</p><button class="btn ghost" id="bootLocal" hidden>Use this device only</button></div>';
+    var c = window.claude, db = null;
+    if (c && c.use) {
+      var lateBtn = setTimeout(function () { var b = $('#bootLocal'); if (b) { b.hidden = false; $('#bootMsg').textContent = 'Still connecting to shared storage…'; } }, 6000);
+      var pick = new Promise(function (res) { var b = $('#bootLocal'); if (b) b.onclick = function () { res('local'); }; });
+      db = await Promise.race([c.use('db').catch(function () { return null; }), pick]);
+      clearTimeout(lateBtn);
+      if (db === 'local') db = null;
+    }
+    if (db) {
+      App.db = db;
+      try {
+        var user = await withTimeout(c.use('user').catch(function () { return null; }), 8000);
+        if (user && user !== 'timeout') {
+          App.user = user;
+          App.owner = !!(await user.isOwner().catch(function () { return false; }));
+          var id = await user.id().catch(function () { return null; });
+          if (id) App.uid = safeSeg(id);
+        }
+      } catch (e) { console.error(e); }
+      c.use('downloads').then(function (d) { App.downloads = d; }).catch(function () { });
+    } else if (window.Cloud && Cloud.available()) {
+      try { await Cloud.init(); }
+      catch (e) { console.error(e); bootError(main, 'Can’t reach the database. Check the internet connection and try again.'); return; }
+      var school = await cloudBoot(main);
+      if (!school) return;
+    } else useLocal();
+
+    // subscriptions
+    App.db.doc('config/settings').onSnapshot(function (s) { App.S.settings = s.exists ? s.data() : {}; App.S.ready.settings = true; renderHeader(); App.emit('settings'); }, function (e) { console.error(e); });
+    watchCol('classes', 'classes', sortClasses);
+    if (App.owner) {
+      watchCol('quizzes', 'quizzes', function () { App.S.quizzes.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }); });
+      watchCol('games', 'games', function () { App.S.games.sort(function (a, b) { return (b.created || 0) - (a.created || 0); }); });
+    }
+    App.db.doc('config/live').onSnapshot(function (s) {
+      var gid = s.exists ? (s.data() || {}).gid : null;
+      App.S.live = gid || null; App.watchGame(gid || null); App.emit('live');
+    }, function (e) { console.error(e); });
+
+    renderHeader();
+    addEventListener('hashchange', route);
+    route();
+  }
+
+  App.start = start;
+
+  /* ---------- website mode (Firebase): sign-in and school ---------- */
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function bootError(main, msg) {
+    main.innerHTML = '<div class="empty"><h3>' + esc(msg) + '</h3><button class="btn" id="reload">Try again</button></div>';
+    $('#reload').onclick = function () { location.reload(); };
+  }
+  function shell(main, inner) {
+    main.innerHTML = '<section class="hero"><div>' + inner + '</div><div aria-hidden="true" style="display:grid;place-items:center"><div class="lobby"><div class="blocks"><i>א</i><i>ב</i><i>ג</i><i style="background:var(--a3)">ד</i></div></div></div></section>';
+  }
+  function welcome(main, msg) {
+    return new Promise(function (resolve) {
+      shell(main, '<h1>The whole-school card game</h1>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') +
+        '<p>Students hold up a card turned to <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi>. Teachers scan the room with their phones, and classes compete on the big screen.</p>' +
+        '<div class="rowx"><button class="btn gold big" id="gsign">Principals: sign in with Google</button></div>' +
+        '<p class="small" style="margin-top:14px;opacity:.85">Teachers: you don’t need an account. Open the scanner link your principal sent you.</p><p class="small" id="gmsg" style="opacity:.9"></p>');
+      $('#gsign').onclick = async function () {
+        var b = this; b.disabled = true; $('#gmsg').textContent = '';
+        try { var u = await Cloud.signInGoogle(); if (u) resolve(); }
+        catch (e) { console.error(e); $('#gmsg').textContent = e && e.code === 'auth/unauthorized-domain' ? 'Google sign-in isn’t allowed on this address yet. In Firebase → Authentication → Settings → Authorized domains, add ' + location.hostname + '.' : e && e.code === 'auth/operation-not-allowed' ? 'Google sign-in isn’t turned on yet. In Firebase → Authentication → Sign-in method, turn on Google.' : 'Sign-in didn’t work. Try again.'; }
+        b.disabled = false;
+      };
+    });
+  }
+  function createSchoolForm(main) {
+    return new Promise(function (resolve) {
+      shell(main, '<h1>Set up your school</h1><p>This makes your school’s own space. You’ll be its principal account: the only one that can run games.</p>' +
+        '<label for="sname" style="color:#fff">School name</label><input id="sname" dir="auto" placeholder="Cheder Menachem" style="max-width:420px">' +
+        '<div class="rowx" style="margin-top:14px"><button class="btn gold big" id="screate">Create my school</button><button class="btn ghost" id="sout" style="background:rgba(255,255,255,.15);color:#fff;box-shadow:none">Use another account</button></div><p class="small" id="smsg"></p>');
+      $('#screate').onclick = async function () {
+        var name = $('#sname').value.trim(); if (!name) { $('#sname').focus(); return; }
+        var b = this; b.disabled = true;
+        try {
+          var s = await Cloud.createSchool(name);
+          await Cloud.db(s.id).doc('config/settings').set({ school: name }).catch(function () { });
+          resolve(s);
+        } catch (e) { console.error(e); $('#smsg').textContent = rulesMsg(e); b.disabled = false; }
+      };
+      $('#sout').onclick = function () { Cloud.signOut().then(function () { location.reload(); }); };
+    });
+  }
+  function rulesMsg(e) {
+    return e && e.code === 'permission-denied' ? 'The database isn’t set up to allow this yet. In Firebase → Firestore → Rules, paste the rules from the setup guide and press Publish.' : 'That didn’t work (' + ((e && e.code) || 'error') + '). Try again.';
+  }
+  async function cloudBoot(main) {
+    var params = new URLSearchParams(location.search), linkSid = params.get('s'), saved = lsGet('ufz-school'), school = null;
+    try {
+      if (Cloud.isGoogle()) {
+        if (linkSid) school = await Cloud.getSchool(linkSid);
+        if (!school) school = await Cloud.mySchool();
+        if (!school && saved) school = await Cloud.getSchool(saved);
+        if (!school) school = await createSchoolForm(main);
+      } else {
+        var sid = linkSid || saved;
+        if (!sid) { await welcome(main); return cloudBoot(main); }
+        if (!Cloud.user) await Cloud.signInAnon();
+        school = await Cloud.getSchool(sid);
+        if (!school) { lsSet('ufz-school', ''); await welcome(main, 'That link doesn’t open a school. Ask your principal for the scanner link.'); return cloudBoot(main); }
+      }
+    } catch (e) {
+      console.error(e);
+      bootError(main, e && e.code === 'permission-denied' ? 'The database rules aren’t set up yet. In Firebase → Firestore → Rules, paste the rules from the setup guide and press Publish.' : e && e.code === 'auth/operation-not-allowed' ? 'Teacher sign-in isn’t turned on yet. In Firebase → Authentication → Sign-in method, turn on Anonymous.' : 'Couldn’t open the school (' + ((e && e.code) || 'error') + ').');
+      return null;
+    }
+    App.school = school; App.cloud = true;
+    App.owner = school.owner === Cloud.user.uid;
+    App.uid = safeSeg(Cloud.user.uid);
+    App.email = Cloud.user.email || '';
+    lsSet('ufz-school', school.id);
+    if (linkSid !== school.id) history.replaceState(null, '', location.pathname + '?s=' + encodeURIComponent(school.id) + location.hash);
+    App.db = Cloud.db(school.id);
+    return school;
+  }
+  App.link = function (view) { return location.origin + location.pathname + '?s=' + encodeURIComponent(App.school ? App.school.id : '') + '#' + view; };
+  App.signOut = function () { Cloud.signOut().then(function () { lsSet('ufz-school', ''); location.href = location.pathname; }); };
+
+  /* QR codes for the teacher link (website mode only) */
+  App.qr = function (text, el) {
+    function draw() { try { var q = qrcode(0, 'M'); q.addData(text); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) { el.textContent = ''; } }
+    if (window.qrcode) return draw();
+    var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js'; s.onload = draw; document.head.appendChild(s);
+  };
+
+  /* installable app */
+  App.standalone = function () { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; };
+  App.inClaude = function () { return !!(window.claude && window.claude.use); };
+  if (!App.inClaude() && 'serviceWorker' in navigator && location.protocol === 'https:') {
+    addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { }); });
+  }
+  addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); App.installEvt = e; App.emit('install'); });
+  App.installHtml = function () {
+    if (App.inClaude() || App.standalone()) return '';
+    if (App.installEvt) return '<button class="btn ghost" data-install>Install the app</button>';
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) return '<p class="small" style="opacity:.85;margin:10px 0 0">To get the app: tap the Share button, then <b>Add to Home Screen</b>.</p>';
+    return '';
+  };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-install]'); if (!b || !App.installEvt) return;
+    App.installEvt.prompt(); App.installEvt.userChoice.finally(function () { App.installEvt = null; App.emit('install'); });
+  });
+  App.downloadFile = async function (filename, data) {
+    if (!App.downloads) {
+      if (App.local || !App.inClaude()) {  // outside Claude: ordinary browser download
+        var url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
+        var a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000); return true;
+      }
+      App.note('Downloads aren’t available in this view. Open the page in a browser on a computer.', 4500); return false;
+    }
+    try { await App.downloads.save({ filename: filename, data: data }); return true; }
+    catch (e) {
+      var c = e && e.code;
+      if (c === 'declined') return false;
+      App.note(c === 'host_unavailable' ? 'This app can’t save files. Open the page in a browser to download.' : c === 'rate_limited' ? 'One moment — a download is already waiting for you.' : 'Download didn’t work. Try again.', 4500);
+      return false;
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', function () { start().catch(function (e) { console.error(e); $('main').innerHTML = '<div class="empty">Something went wrong starting up. Reload the page.</div>'; }); });
+})();

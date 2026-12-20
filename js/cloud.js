@@ -1,0 +1,82 @@
+/* Website mode: Firebase for data and sign-in.
+   Used only when the page is NOT inside Claude and js/config.js holds a Firebase config.
+   Each school is its own space: schools/{schoolId}/... ; the principal who created it is its owner.
+   Teachers open a scanner link (?s=schoolId) and are signed in anonymously — no account needed. */
+(function () {
+  'use strict';
+  var V = '11.10.0', BASE = 'https://www.gstatic.com/firebasejs/' + V + '/';
+  var Cloud = window.Cloud = { user: null };
+
+  Cloud.available = function () { return !!window.FIREBASE_CONFIG && !(window.claude && window.claude.use); };
+
+  Cloud.init = async function () {
+    var mods = await Promise.all([import(BASE + 'firebase-app.js'), import(BASE + 'firebase-auth.js'), import(BASE + 'firebase-firestore.js')]);
+    var appM = mods[0], authM = mods[1], fsM = mods[2];
+    var app = appM.initializeApp(window.FIREBASE_CONFIG);
+    Cloud.M = { auth: authM, fs: fsM };
+    Cloud.fs = fsM.initializeFirestore(app, { ignoreUndefinedProperties: true });
+    Cloud.auth = authM.getAuth(app);
+    try { var rr = await authM.getRedirectResult(Cloud.auth); if (rr && rr.user) Cloud.user = rr.user; } catch (e) { console.warn(e); }
+    Cloud.user = await new Promise(function (res) { var un = authM.onAuthStateChanged(Cloud.auth, function (u) { un(); res(u); }); });
+    return Cloud;
+  };
+  Cloud.isGoogle = function () { return !!(Cloud.user && !Cloud.user.isAnonymous); };
+
+  Cloud.signInGoogle = async function () {
+    var A = Cloud.M.auth, p = new A.GoogleAuthProvider();
+    p.setCustomParameters({ prompt: 'select_account' });
+    try { var r = await A.signInWithPopup(Cloud.auth, p); Cloud.user = r.user; return r.user; }
+    catch (e) {
+      var c = e && e.code;
+      if (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-this-environment' || c === 'auth/cancelled-popup-request') { await A.signInWithRedirect(Cloud.auth, p); return null; }
+      throw e;
+    }
+  };
+  Cloud.signInAnon = async function () { var r = await Cloud.M.auth.signInAnonymously(Cloud.auth); Cloud.user = r.user; return r.user; };
+  Cloud.signOut = function () { return Cloud.M.auth.signOut(Cloud.auth); };
+
+  Cloud.getSchool = async function (sid) {
+    var F = Cloud.M.fs, s = await F.getDoc(F.doc(Cloud.fs, 'schools', sid));
+    return s.exists() ? Object.assign({ id: sid }, s.data()) : null;
+  };
+  Cloud.mySchool = async function () {
+    var F = Cloud.M.fs, q = F.query(F.collection(Cloud.fs, 'schools'), F.where('owner', '==', Cloud.user.uid), F.limit(1));
+    var s = await F.getDocs(q);
+    return s.empty ? null : Object.assign({ id: s.docs[0].id }, s.docs[0].data());
+  };
+  Cloud.createSchool = async function (name) {
+    var F = Cloud.M.fs, id = Store.uid();
+    var data = { owner: Cloud.user.uid, name: name, created: Date.now() };
+    await F.setDoc(F.doc(Cloud.fs, 'schools', id), data);
+    return Object.assign({ id: id }, data);
+  };
+
+  /* the same small interface the app uses everywhere, scoped to one school */
+  Cloud.db = function (sid) {
+    var F = Cloud.M.fs, fs = Cloud.fs, pre = 'schools/' + sid + '/';
+    function snapDoc(s) { return { id: s.id, exists: s.exists(), data: function () { return s.data(); }, metadata: s.metadata }; }
+    function snapQ(q) { var docs = q.docs.map(snapDoc); return { docs: docs, size: docs.length, empty: !docs.length, metadata: q.metadata, docChanges: function () { return q.docChanges(); } }; }
+    function docRef(path) {
+      var r = F.doc(fs, pre + path);
+      return {
+        id: r.id, path: path,
+        get: function () { return F.getDoc(r).then(snapDoc); },
+        set: function (d) { return F.setDoc(r, d); },
+        update: function (d) { return F.setDoc(r, d, { merge: true }); },   // deep-merges nested maps, like the Claude store
+        delete: function () { return F.deleteDoc(r); },
+        onSnapshot: function (n, e) { return F.onSnapshot(r, function (s) { n(snapDoc(s)); }, e); }
+      };
+    }
+    function query(col, cons) {
+      var cref = F.collection(fs, pre + col), qq = cons.length ? F.query.apply(null, [cref].concat(cons)) : cref;
+      return {
+        where: function (f, o, v) { return query(col, cons.concat([F.where(f, o, v)])); },
+        get: function () { return F.getDocs(qq).then(snapQ); },
+        onSnapshot: function (n, e) { return F.onSnapshot(qq, function (s) { n(snapQ(s)); }, e); },
+        doc: function (id) { return docRef(col + '/' + (id || Store.uid())); },
+        add: function (d) { var r = docRef(col + '/' + Store.uid()); return r.set(d).then(function () { return r; }); }
+      };
+    }
+    return { doc: docRef, collection: function (c) { return query(c, []); }, cloud: true };
+  };
+})();
