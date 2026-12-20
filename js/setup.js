@@ -18,7 +18,7 @@
           }
           var steps = [
             { t: 'Add your classes', d: st.length ? A.S.classes.length + ' classes · ' + st.length + ' students' : 'Paste in the names — each class is a team', href: 'classes', done: st.length > 0 },
-            { t: 'Print the cards', d: s.printedAt ? 'Printed ' + new Date(s.printedAt).toLocaleDateString() : 'Hebrew names, בס״ד on top', href: 'classes', done: !!s.printedAt },
+            { t: s.printedAt && !s.cardsV2 ? 'Reprint the cards' : 'Print the cards', d: s.printedAt && !s.cardsV2 ? 'New portrait layout — ב is now on the left. Old cards won’t scan right.' : s.printedAt ? 'Printed ' + new Date(s.printedAt).toLocaleDateString() : 'Hebrew names, colours and shapes', href: 'classes', done: !!(s.printedAt && s.cardsV2) },
             { t: 'Write a quiz', d: A.S.quizzes.length ? A.S.quizzes.length + ' quizzes ready' : 'Hebrew or English, your fonts', href: 'quizzes', done: A.S.quizzes.length > 0 },
             { t: 'Play!', d: A.S.games.length ? A.S.games.length + ' games played' : 'Bonuses, streaks, leaderboard', href: 'play', done: A.S.games.length > 0 }
           ];
@@ -30,9 +30,9 @@
             '<p>' + (live ? 'Question ' + (live.q + 1) + ' of ' + live.questions.length + ' — ' + A.phaseName(live.phase) + '.' : 'Students hold up their card with their answer — <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi> — on top. Teachers scan the room, and points go to each class.') + '</p>' +
             '<div class="rowx"><a class="btn gold big" href="#play">' + (live ? 'Back to the game' : 'Start a game') + '</a><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>' +
             (live ? '' : '<div class="progress" aria-label="Setup progress"><i style="width:' + (doneN * 25) + '%"></i></div>') +
-            '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:380px;transform:rotate(-4deg)"></canvas></div></section>' +
+            '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:250px;transform:rotate(-5deg)"></canvas></div></section>' +
             '<div class="steps">' + steps.map(function (x, i) {
-              return '<a class="step' + (x.done ? ' done' : '') + '" href="#' + x.href + '"><span class="L L' + i + '">' + (x.done ? '✓' : LET[i]) + '</span><span><b>' + esc(x.t) + '</b><span class="small muted">' + esc(x.d) + '</span></span></a>';
+              return '<a class="step' + (x.done ? ' done' : '') + '" href="#' + x.href + '">' + (x.done ? '<span class="L L' + i + '"><i>✓</i></span>' : A.Lb(i)) + '<span><b>' + esc(x.t) + '</b><span class="small muted">' + esc(x.d) + '</span></span></a>';
             }).join('') + '</div>' +
             (A.cloud ? '<div class="panel" style="margin-top:18px"><div class="two"><div><div class="eyebrow">For your teachers</div><h3>Invite them to scan</h3><p class="small muted">Send this link. It opens the scanner on their phone — no account or password. They can scan, but only you can run the game.</p>' +
               '<div class="rowx"><input readonly id="tlink" value="' + esc(A.link('scan')) + '" style="flex:1;min-width:220px"><button class="btn sm" id="tcopy">Copy link</button></div>' +
@@ -50,7 +50,7 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           var cv = $('#heroCard', el);
-          if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe });
+          if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe, color: s.cardColor !== false });
         }
         draw();
         ['classes', 'quizzes', 'game', 'settings', 'install', 'games'].forEach(function (k) { subs.push(A.on(k, function () { if (A.cur === 'home') draw(); })); });
@@ -62,7 +62,7 @@
   /* ================= CLASSES ================= */
   (function () {
     var subs = [], open = null;
-    function classDoc(c) { return { name: c.name, color: c.color, order: c.order || 0, students: c.students || [] }; }
+    function classDoc(c) { return { name: c.name, color: c.color, order: c.order || 0, rebbe: c.rebbe || '', students: c.students || [] }; }
     function saveClass(c) { return A.save('classes/' + c.id, classDoc(c)); }
 
     A.views.classes = {
@@ -93,6 +93,7 @@
           var e = document.createElement('div'); e.style.marginTop = '14px';
           e.innerHTML =
             '<div class="f2"><div><label for="cn">Class name</label><input id="cn" dir="auto" value="' + esc(c.name) + '"></div>' +
+            '<div><label for="crb">Rebbe / teacher</label><input id="crb" dir="auto" placeholder="ר׳ מנחם מענדל כהן" value="' + esc(c.rebbe || '') + '"></div>' +
             '<div><label>Colour</label><div class="colors">' + A.COLORS.map(function (k) { return '<button aria-label="colour ' + k + '" data-c="' + k + '" style="background:' + k + '"' + (k === c.color ? ' class="on"' : '') + '></button>'; }).join('') + '</div></div></div>' +
             '<h3 style="margin-top:16px">Students</h3>' +
             '<div class="list" id="slist"></div>' +
@@ -101,6 +102,7 @@
             '<div class="rowx end" style="margin-top:16px"><button class="btn sm red" id="delClass">Delete class</button></div>';
           var t;
           $('#cn', e).oninput = function (ev) { c.name = ev.target.value; clearTimeout(t); t = setTimeout(function () { saveClass(c); }, 600); };
+          $('#crb', e).oninput = function (ev) { c.rebbe = ev.target.value; clearTimeout(t); t = setTimeout(function () { saveClass(c); }, 600); };
           $$('.colors button', e).forEach(function (b) { b.onclick = function () { c.color = b.dataset.c; saveClass(c); }; });
           var sl = $('#slist', e);
           (c.students || []).slice().sort(function (a, b) { return a.card - b.card; }).forEach(function (s) {
@@ -158,11 +160,13 @@
           var s = A.settings();
           A.modal('<h2>Print cards</h2>' +
             '<div class="stack"><div><label>Classes</label><div class="rowx">' + A.S.classes.map(function (c) { return '<label class="chip" style="margin:0"><input type="checkbox" checked value="' + esc(c.id) + '" style="width:auto;min-height:0"> <span dir="auto">' + esc(c.name) + '</span></label>'; }).join('') + '</div></div>' +
-            '<div class="f2"><div><label for="psz">Card size</label><select id="psz"><option value="std">Standard — 2 per page</option><option value="big">Large — 1 per page (assemblies)</option></select></div>' +
+            '<div class="f2"><div><label for="psz">Card size</label><select id="psz"><option value="std">Standard — 2 per sheet (half page each)</option><option value="big">Large — 1 per page (assemblies, big rooms)</option></select></div>' +
             '<div><label for="ppp">Paper</label><select id="ppp"><option value="letter">Letter</option><option value="a4">A4</option></select></div>' +
             '<div><label for="pex">Extra blank cards</label><input id="pex" type="number" min="0" max="200" value="0"></div></div>' +
-            '<canvas id="pprev" class="cardprev"></canvas>' +
-            '<p class="small muted" id="pmsg">Print on plain white paper or card stock, at 100% (no “fit to page”). Matte lamination keeps glare down.</p>' +
+            '<label class="chk"><input type="checkbox" id="pcol"' + (s.cardColor !== false ? ' checked' : '') + '><span>Print in colour — א blue square, ב red circle, ג orange triangle, ד green star, just like the answers on the screen. Kids can go by the letter, the colour or the shape. (Off: grey outlines, same shapes.)</span></label>' +
+            '<div class="printwrap"><canvas id="pprev" class="cardprev"></canvas>' +
+            '<div class="tipcard"><span class="tt">🖨️ Print on cardstock</span><p>Use white <b>cardstock</b> (65–110 lb / 175–300 gsm) so the cards stay flat and last all year. Matte paper scans best — glossy paper and lamination can shine under the lights.</p><p>Print at <b>100% / actual size</b> (not “fit to page”). Standard cards print two to a sheet — cut along the dotted line.</p></div></div>' +
+            '<p class="small muted" id="pmsg"></p>' +
             '<div class="rowx end"><button class="btn ghost" data-close>Close</button><button class="btn gold" id="pgo">Download PDF</button></div></div>', function (box) {
             function sel() { return $$('input[type=checkbox]', box).filter(function (i) { return i.checked; }).map(function (i) { return i.value; }); }
             function list() {
@@ -172,16 +176,18 @@
               A.freeCards(ex).forEach(function (n) { cards.push({ number: n }); });
               return cards;
             }
-            function prev() { var l = list(); Cards.preview($('#pprev', box), l[0] || { number: 1 }, $('#psz', box).value, { school: s.school, paper: $('#ppp', box).value, fontHe: s.fontHe }); }
+            function prev() { var l = list(); Cards.preview($('#pprev', box), l[0] || { number: 1 }, $('#psz', box).value, { school: s.school, paper: $('#ppp', box).value, fontHe: s.fontHe, color: $('#pcol', box).checked }); }
             prev(); box.onchange = prev;
             $('#pgo', box).onclick = async function () {
               var l = list(); if (!l.length) { A.note('Choose at least one class.'); return; }
               var b = this; b.disabled = true;
               try {
-                var blob = await Cards.buildPdf(l, { size: $('#psz', box).value, paper: $('#ppp', box).value, school: s.school, fontHe: s.fontHe, onProgress: function (i, n) { $('#pmsg', box).textContent = 'Making cards… ' + i + ' of ' + n; } });
+                var col = $('#pcol', box).checked;
+                if (col !== (s.cardColor !== false)) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { cardColor: col }));
+                var blob = await Cards.buildPdf(l, { size: $('#psz', box).value, paper: $('#ppp', box).value, school: s.school, fontHe: s.fontHe, color: col, onProgress: function (i, n) { $('#pmsg', box).textContent = 'Making cards… ' + i + ' of ' + n; } });
                 $('#pmsg', box).textContent = l.length + ' cards ready.';
                 var ok = await A.downloadFile('GishmaCard answer cards' + ($('#psz', box).value === 'big' ? ' large' : '') + '.pdf', blob);
-                if (ok) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { printedAt: Date.now() }));
+                if (ok) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { printedAt: Date.now(), cardsV2: true, cardColor: col }));
               } catch (e) { console.error(e); $('#pmsg', box).textContent = 'Couldn’t make the PDF: ' + (e.message || e); }
               b.disabled = false;
             };
@@ -240,7 +246,7 @@
           A.S.quizzes.forEach(function (z) {
             var r = document.createElement('div'); r.className = 'item';
             var n = (z.questions || []).length, tot = (z.questions || []).reduce(function (s, q) { return s + (q.mode === 'none' || q.kind === 'survey' ? 0 : (+q.points || 0) * (q.double ? 2 : 1)); }, 0);
-            r.innerHTML = '<span class="L L' + (z.lang === 'en' ? 0 : 3) + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points</div></div>' +
+            r.innerHTML = '<span class="Llang' + (z.lang === 'en' ? '' : ' he') + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points</div></div>' +
               '<button class="btn sm" data-e>Edit</button><button class="btn sm ghost" data-d>Copy</button><button class="x" data-x aria-label="Delete quiz">✕</button>';
             r.querySelector('[data-e]').onclick = function () { openEditor(z); };
             r.querySelector('[data-d]').onclick = function () { var c = A.clone(z); delete c.id; c.title = (c.title || '') + ' (copy)'; c.updated = Date.now(); A.save('quizzes/' + A.newId(), c); };
@@ -300,7 +306,7 @@
             (q.img ? '<div class="qimg"><img data-img="' + esc(q.img) + '" alt="Question picture"><button class="x" data-rmimg aria-label="Remove picture">✕</button></div>' : '<div style="margin-top:8px"><button class="btn sm ghost" data-addimg>Add a picture</button><input type="file" accept="image/*" data-file hidden></div>') +
             '<div class="choices" dir="' + (he ? 'rtl' : 'ltr') + '" style="font-family:' + esc(qfont(q)) + '">' + ch.map(function (c, j) {
               var on = (q.correct || []).indexOf(j) >= 0;
-              return '<div class="choice"><span class="L L' + j + '" style="font-size:20px">' + LET[j] + '</span>' +
+              return '<div class="choice">' + A.Lb(j, ' style="font-size:20px"') + '' +
                 (q.kind === 'tf' ? '<div class="grow" style="flex:1;font-weight:600" dir="' + (he ? 'rtl' : 'ltr') + '">' + esc(c) + '</div>' : '<input data-ch="' + j + '" dir="' + (he ? 'rtl' : 'ltr') + '" value="' + esc(c) + '" placeholder="' + (he ? 'תשובה ' : 'Answer ') + LET[j] + '">') +
                 (q.kind === 'survey' ? '' : '<button class="ok' + (on ? ' on' : '') + '" data-ok="' + j + '" aria-label="Correct answer" aria-pressed="' + on + '">✓</button>') + '</div>';
             }).join('') + '</div>' +
@@ -429,13 +435,14 @@
           num('roundWinPts', 'Top class of the round', 'Highest % correct this question.') +
           '</div></div>' +
           '</div><div class="stack">' +
+          A.musicPanel() +
           '<div class="panel"><div class="eyebrow">School</div><h3>Name</h3><label for="s_school">School name (printed on the cards)</label><input id="s_school" data-t="school" dir="auto" value="' + esc(s.school) + '"></div>' +
           '<div class="panel"><div class="eyebrow">Points</div><h3>Behaviour buttons</h3><p class="small muted">Quick buttons for giving or taking points during the game.</p><div class="list" id="beh"></div><button class="btn sm ghost" id="addBeh" style="margin-top:10px">Add a button</button></div>' +
           '<div class="panel"><div class="eyebrow">Questions</div><h3>New questions start with</h3><div class="f2">' + num('defPoints', 'Points') +
           '<div><label for="s_mode">Marking</label><select id="s_mode">' + A.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (s.defMode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div></div></div>' +
           '<div class="panel"><div class="eyebrow">Game</div><h3>Scanning & screen</h3>' +
           '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned</label>' +
-          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.showNames ? ' checked' : '') + '> Show who has answered on the projector</label>' +
+          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.anon !== false ? ' checked' : '') + '> Keep the projector anonymous — no student names while answering (you still see every answer on the Play page)</label>' +
           '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_top" style="width:auto;min-height:0"' + (s.showTop ? ' checked' : '') + '> Show the top 5 students at the end of a game</label></div>' +
           (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>Principal account</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' : '') +
           '</div></div>';
@@ -479,8 +486,9 @@
         });
         $('#s_mode', el).onchange = function (e) { s.defMode = e.target.value; persist(); };
         $('#s_lock', el).onchange = function (e) { s.lockFirst = e.target.checked; persist(); };
-        $('#s_names', el).onchange = function (e) { s.showNames = e.target.checked; persist(); };
+        $('#s_names', el).onchange = function (e) { s.anon = e.target.checked; persist(); };
         $('#s_top', el).onchange = function (e) { s.showTop = e.target.checked; persist(); };
+        $('#musicBtn', el).onclick = function () { A.musicDialog(); };
         if ($('#signout', el)) $('#signout', el).onclick = function () { A.confirm('Sign out on this device?', 'Sign out', A.signOut); };
       },
       leave: function () { offAll(subs); clearTimeout(t); if (dirty) { dirty = false; A.save('config/settings', A.clone(s)); } }

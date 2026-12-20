@@ -13,7 +13,8 @@
   function g() { return A.G.game; }
   function upd(patch) { return A.save('games/' + gid(), patch, 'update'); }
 
-  H.start = async function (quizId, classIds, title) {
+  H.start = async function (quizId, classIds, title, opts) {
+    opts = opts || {};
     var quiz = A.S.quizzes.find(function (q) { return q.id === quizId; }), s = A.settings();
     var chosen = A.S.classes.filter(function (c) { return classIds.indexOf(c.id) >= 0; });
     var roster = {}, totals = {};
@@ -23,10 +24,11 @@
       title: title || quiz.title || 'Game', quizId: quizId, quizTitle: quiz.title || '', created: Date.now(), status: 'live',
       q: 0, phase: 'lobby', closedAt: null, timerEnd: null, scored: {},
       questions: A.clone(quiz.questions || []).filter(function (q) { return q.text || A.qChoices(q).some(Boolean); }),
-      classes: chosen.map(function (c) { return { id: c.id, name: c.name, color: c.color, n: (c.students || []).length }; }),
+      classes: chosen.map(function (c) { return { id: c.id, name: c.name, color: c.color, n: (c.students || []).length, rebbe: c.rebbe || '' }; }),
+      prizes: (opts.prizes || []).slice(),
       roster: roster, totals: totals, log: [], last: null,
       fonts: { he: quiz.fontHe || s.fontHe, en: quiz.fontEn || s.fontEn },
-      cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, showNames: !!s.showNames, showTop: s.showTop !== false }
+      cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, anon: opts.anon != null ? !!opts.anon : s.anon !== false, showNames: opts.anon != null ? !opts.anon : s.anon === false, showTop: s.showTop !== false, boardEvery: opts.boardEvery != null ? +opts.boardEvery : (s.boardEvery != null ? +s.boardEvery : 1) }
     };
     await A.save('games/' + id, game);
     await A.save('results/' + id, { q: {}, streak: {} });
@@ -134,13 +136,22 @@
   }, 500);
 
   /* the one big button for each phase */
+  function boardDue(G0) {
+    var n = G0.cfg && G0.cfg.boardEvery != null ? +G0.cfg.boardEvery : 1, qn = G0.q + 1;
+    if (!n) return false;
+    if (qn >= G0.questions.length) return n === 1;
+    return qn % n === 0;
+  }
+  A.boardDue = boardDue;
+  // a second, smaller button: show the leaderboard even when it isn't due
+  A.altAction = function (G0) { return G0.phase === 'reveal' && !boardDue(G0) ? ['Show leaderboard now', H.board] : null; };
   A.nextAction = function (G0) {
     var last = G0.q + 1 >= G0.questions.length;
     switch (G0.phase) {
       case 'lobby': return ['Show question 1', function () { return H.open(0); }, 'gold'];
       case 'open': return ['Finish round', H.finish, 'red'];
       case 'closed': return ['Reveal answer', H.reveal, 'gold'];
-      case 'reveal': return ['Leaderboard', H.board, ''];
+      case 'reveal': return boardDue(G0) ? ['Leaderboard', H.board, ''] : [last ? 'Final results' : 'Next question', H.next, 'gold'];
       case 'board': return [last ? 'Final results' : 'Next question', H.next, 'gold'];
       default: return null;
     }
@@ -168,11 +179,34 @@
     var subs = [], tick = null;
     A.views.play = {
       render: function (el) {
+        var whoOpen = false;
         function draw() {
           var G0 = g();
           if (!G0 || !A.G.gid) return drawStart();
           if (G0.status !== 'live') return drawEnded(G0);
           drawLive(G0);
+        }
+        var PLACES = ['1st place · מקום ראשון', '2nd place · מקום שני', '3rd place · מקום שלישי', '4th place', '5th place', '6th place', '7th place', '8th place', '9th place', '10th place'];
+        function optionsHtml() {
+          var s = A.settings(), be = s.boardEvery != null ? +s.boardEvery : 1, anon = s.anon !== false, pz = (s.prizes && s.prizes.length ? s.prizes : ['', '', '']).slice(0, 10);
+          return '<div class="gopts"><div class="f2"><div><label for="gbe">Leaderboard on the screen</label><select id="gbe">' +
+            [[1, 'After every question'], [3, 'Every 3 questions'], [5, 'Every 5 questions'], [10, 'Every 10 questions'], [20, 'Every 20 questions'], [0, 'Only at the end']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === be ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+            '<div><label>Student names on the projector</label><div class="seg" id="ganon"><button type="button" data-v="1"' + (anon ? ' class="on"' : '') + '>Anonymous</button><button type="button" data-v="0"' + (!anon ? ' class="on"' : '') + '>Show who answered</button></div><div class="small muted" id="ganonh">' + anonHelp(anon) + '</div></div></div>' +
+            '<details class="prizes"' + (s.prizes && s.prizes.some(Boolean) ? ' open' : '') + '><summary><span class="pz-ic" aria-hidden="true">🏆</span><span><b>Prizes</b> <span class="muted">(optional)</span><span class="small muted" style="display:block">What the winning classes get — shown on the screen and printed on the certificates.</span></span></summary>' +
+            '<div class="stack" id="gpz" style="margin-top:10px">' + pz.map(prizeRow).join('') + '</div><button type="button" class="btn sm ghost" id="gpzadd" style="margin-top:8px">Add a place</button></details></div>';
+        }
+        function anonHelp(anon) { return anon ? 'The screen shows only how many answered. You still see every student’s answer on this page.' : 'The screen lists students’ names as they answer (never what they answered).'; }
+        function prizeRow(v, i) { return '<div class="pzrow"><span class="medal m' + Math.min(i, 3) + '">' + (i + 1) + '</span><input dir="auto" data-pz placeholder="' + PLACES[i] + (i === 0 ? ' — e.g. Pizza party · פיצה' : '') + '" value="' + esc(v || '') + '"></div>'; }
+        function bindOptions() {
+          var seg = $('#ganon', el); if (!seg) return;
+          seg.onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; $$('button', seg).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#ganonh', el).textContent = anonHelp(b.dataset.v === '1'); };
+          $('#gpzadd', el).onclick = function () { var box = $('#gpz', el), n = box.children.length; if (n >= 10) return; box.insertAdjacentHTML('beforeend', prizeRow('', n)); box.lastElementChild.querySelector('input').focus(); };
+        }
+        function readOptions() {
+          var prizes = $$('[data-pz]', el).map(function (i) { return i.value.trim(); });
+          while (prizes.length && !prizes[prizes.length - 1]) prizes.pop();
+          var on = $('#ganon .on', el);
+          return { boardEvery: +$('#gbe', el).value, anon: on ? on.dataset.v === '1' : true, prizes: prizes };
         }
         function drawStart() {
           var qz = A.S.quizzes, cl = A.S.classes;
@@ -181,17 +215,21 @@
               '<div class="two"><div class="panel stack"><div><label for="gq">Quiz</label><select id="gq">' + qz.map(function (z) { return '<option value="' + esc(z.id) + '">' + esc(z.title || 'Untitled quiz') + ' (' + (z.questions || []).length + ')</option>'; }).join('') + '</select></div>' +
               '<div><label for="gt">Game name (shown on the screen)</label><input id="gt" dir="auto" placeholder="Yud Shevat Farbrengen Quiz"></div>' +
               '<div><label>Classes playing</label><div class="rowx">' + cl.map(function (c) { return '<label class="chip" style="margin:0"><input type="checkbox" checked value="' + esc(c.id) + '" style="width:auto;min-height:0"> <span class="dot" style="background:' + esc(c.color) + '"></span><span dir="auto">' + esc(c.name) + '</span> <span class="muted small">' + (c.students || []).length + '</span></label>'; }).join('') + '</div></div>' +
+              optionsHtml() +
               '<button class="btn gold big" id="go">Start the game</button></div>' +
               '<div class="panel"><h3>How a round works</h3><ol class="small" style="padding-inline-start:20px;margin:0"><li>Show the question — scanning opens on every teacher’s phone.</li><li>Teachers snap their classes; the screen counts answers live.</li><li><b>Finish round</b> — only you can do this. Late scans don’t count.</li><li><b>Reveal</b> — points, bonuses and streaks are added.</li><li><b>Leaderboard</b>, then the next question.</li></ol><p class="small muted" style="margin-top:10px">Give or take behaviour points any time from the scoreboard.</p></div></div>') +
             recent();
           var go = $('#go', el);
           if (go) go.onclick = function () {
-            var ids = $$('input[type=checkbox]', el).filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
+            var ids = $$('.chip input[type=checkbox]', el).filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
             if (!ids.length) { A.note('Pick at least one class.'); return; }
             var quiz = qz.find(function (z) { return z.id === $('#gq', el).value; });
             if (!quiz || !(quiz.questions || []).length) { A.note('That quiz has no questions yet.'); return; }
-            A.run(go, function () { return H.start(quiz.id, ids, $('#gt', el).value.trim()); });
+            var o = readOptions(), st = A.settings();
+            if (st.boardEvery !== o.boardEvery || st.anon !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes)) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon: o.anon, prizes: o.prizes }));
+            A.run(go, function () { return H.start(quiz.id, ids, $('#gt', el).value.trim(), o); });
           };
+          bindOptions();
           bindRecent();
         }
         function recent() {
@@ -207,7 +245,9 @@
         }
         function drawEnded(G0) {
           var top = ranked(G0)[0];
-          el.innerHTML = '<div class="hero"><div><h1>Mazal tov' + (top ? ', <span dir="auto">' + esc(top.name) + '</span>' : '') + '!</h1><p>' + esc(G0.title) + ' is over. The final standings are on the screen.</p><div class="rowx"><button class="btn gold" id="newG">New game</button><a class="btn ghost" href="#reports" id="rep" style="background:rgba(255,255,255,.15);color:#fff;box-shadow:none">See the report</a></div></div></div>';
+          el.innerHTML = '<div class="hero"><div><h1>Mazal tov' + (top ? ', <span dir="auto">' + esc(top.name) + '</span>' : '') + '!</h1><p>' + esc(G0.title) + ' is over. The final standings are on the screen.</p><div class="rowx"><button class="btn gold" id="newG">New game</button><a class="btn ghost" href="#reports" id="rep" style="background:rgba(255,255,255,.15);color:#fff;box-shadow:none">See the report</a></div></div></div>' +
+            A.awardsPanel(G0);
+          A.bindAwards(el, G0);
           $('#newG', el).onclick = function () { A.run(this, H.leave); };
           $('#rep', el).onclick = function () { A.reportGame = G0.id; };
         }
@@ -224,13 +264,14 @@
             '<div class="two" style="margin-top:14px"><div class="stack">' +
             '<div class="panel white"><div class="spread"><span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + A.phaseName(G0.phase) + '</span><span class="muted">Question ' + (G0.q + 1) + ' of ' + G0.questions.length + '</span><span class="timer" id="tmr" hidden></span></div>' +
             (showQ ? '<p class="qtext ' + (Q.lang !== 'en' ? 'heb' : '') + '" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '" style="font-size:26px;color:var(--ink);margin:14px 0">' + esc(Q.text) + '</p>' +
-              '<div class="list" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '">' + ch.map(function (c, j) { var ok = (Q.correct || []).indexOf(j) >= 0 && Q.kind !== 'survey'; return '<div class="item"' + (ok ? ' style="box-shadow:0 0 0 2px var(--ok)"' : '') + '><span class="L L' + j + '">' + LET[j] + '</span><span class="grow" dir="auto">' + esc(c) + '</span>' + (ok ? '<b style="color:var(--ok)">✓</b>' : '') + '</div>'; }).join('') + '</div>' +
+              '<div class="list" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '">' + ch.map(function (c, j) { var ok = (Q.correct || []).indexOf(j) >= 0 && Q.kind !== 'survey'; return '<div class="item"' + (ok ? ' style="box-shadow:0 0 0 2px var(--ok)"' : '') + '>' + A.Lb(j) + '<span class="grow" dir="auto">' + esc(c) + '</span>' + (ok ? '<b style="color:var(--ok)">✓</b>' : '') + '</div>'; }).join('') + '</div>' +
               '<p class="small muted" style="margin-top:8px">' + markLine(Q) + '</p>'
               : '<p style="margin:14px 0">Classes are ready. When you show question 1, scanning opens on every phone.</p>') +
             '<div class="rowx" style="margin-top:14px">' + (act ? '<button class="btn big ' + act[2] + '" id="act">' + act[0] + '</button>' : '') +
-            (G0.phase === 'open' ? '<button class="btn ghost" id="skipRev">Finish & reveal</button>' : '') + '</div></div>' +
+            (G0.phase === 'open' ? '<button class="btn ghost" id="skipRev">Finish & reveal</button>' : '') + (A.altAction(G0) ? '<button class="btn ghost" id="alt">' + A.altAction(G0)[0] + '</button>' : '') + '</div>' +
+            (G0.phase === 'reveal' || G0.phase === 'board' ? '<p class="small muted" style="margin:8px 0 0">' + boardNote(G0) + '</p>' : '') + '</div>' +
             (showQ ? '<div class="panel"><div class="spread"><h3 style="margin:0">Answers in: ' + answered + ' of ' + total + '</h3>' + (done ? '' : '<span class="small muted">' + scanners + ' scanner' + (scanners === 1 ? '' : 's') + ' this round</span>') + '</div><div class="stack" style="margin-top:10px">' +
-              G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div><div class="spread small"><span><span class="dot" style="background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></span><span>' + perC[c.id] + ' / ' + c.n + '</span></div><div class="bar"><i style="width:' + pct + '%;background:' + esc(c.color) + '"></i></div></div>'; }).join('') + '</div></div>' : '') +
+              G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div><div class="spread small"><span><span class="dot" style="background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></span><span>' + perC[c.id] + ' / ' + c.n + '</span></div><div class="bar"><i style="width:' + pct + '%;background:' + esc(c.color) + '"></i></div></div>'; }).join('') + '</div></div>' + whoPanel(G0, done) : '') +
             '</div><div class="stack">' +
             '<div class="panel"><div class="spread"><h3 style="margin:0">Scoreboard</h3><span class="small muted">Tap a class to give or take points</span></div><div class="list" style="margin-top:10px">' +
             ranked(G0).map(function (c, i) { return '<button class="team" data-c="' + esc(c.id) + '" style="border:0;cursor:pointer;text-align:start;color:inherit;font:inherit"><span class="rk muted">' + (i + 1) + '</span><span><span class="dot" style="background:' + esc(c.color) + '"></span> <b dir="auto">' + esc(c.name) + '</b></span><span class="pts">' + (G0.totals[c.id] || 0) + '</span><span class="chip plus" style="min-height:32px;padding:4px 10px">±</span></button>'; }).join('') + '</div></div>' +
@@ -241,11 +282,34 @@
             }).join('') || '<p class="small muted">Nothing yet.</p>') + '</div></div></div></div>';
           if ($('#act', el)) $('#act', el).onclick = function () { A.run(this, act[1]); };
           if ($('#skipRev', el)) $('#skipRev', el).onclick = function () { A.run(this, H.reveal); };
+          if ($('#alt', el)) $('#alt', el).onclick = function () { A.run(this, A.altAction(G0)[1]); };
+          var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
           $('#endG', el).onclick = function () { A.confirm('End the game now?', 'End game', function () { H.end(); }); };
           $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
           $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
           timer();
+        }
+        function boardNote(G0) {
+          var n = G0.cfg && G0.cfg.boardEvery != null ? +G0.cfg.boardEvery : 1;
+          return n === 1 ? 'The leaderboard shows after every question.' : n ? 'The leaderboard shows every ' + n + ' questions — you can still show it any time.' : 'The leaderboard shows only at the end — you can still show it any time.';
+        }
+        /* only the host sees this: every student's answer for this question */
+        function whoPanel(G0, done) {
+          var Q = G0.questions[G0.q] || {}, roster = G0.roster || {}, ans = {}, rq = A.G.results && A.G.results.q && A.G.results.q[G0.q];
+          if (done && rq) ans = rq.resp || {};
+          else { var m = A.merged(); Object.keys(m).forEach(function (c) { ans[c] = m[c][0]; }); }
+          var right = Q.kind === 'survey' ? [] : (Q.correct || []), marks = done && right.length, anon = G0.cfg && G0.cfg.anon;
+          var body = G0.classes.map(function (c) {
+            var cards = Object.keys(roster).filter(function (k) { return roster[k][1] === c.id; }).sort(function (a, b) { return a - b; });
+            var got = cards.filter(function (k) { return ans[k] != null; }).length;
+            return '<div class="whocls"><div class="spread small"><b><span class="dot" style="background:' + esc(c.color) + '"></span> <bdi>' + esc(c.name) + '</bdi></b><span class="muted">' + got + ' / ' + cards.length + '</span></div><div class="whogrid">' +
+              cards.map(function (k) {
+                var a = ans[k], st = a == null ? 'none' : marks ? (right.indexOf(a) >= 0 ? 'ok' : 'no') : '';
+                return '<span class="w ' + st + '">' + (a == null ? '<span class="L Lx"><i>–</i></span>' : A.Lb(a)) + '<bdi>' + esc(roster[k][0]) + '</bdi>' + (st === 'ok' ? '<b class="tk">✓</b>' : st === 'no' ? '<b class="tx">✗</b>' : '') + '</span>';
+              }).join('') + '</div></div>';
+          }).join('');
+          return '<details class="panel who" id="who"' + (whoOpen ? ' open' : '') + '><summary><span><b>Who answered what</b><span class="small muted" style="display:block">Only you see this' + (anon ? ' — the projector stays anonymous' : '') + '</span></span><span class="btn sm ghost">' + (whoOpen ? 'Hide' : 'Show') + '</span></summary>' + body + '</details>';
         }
         function timer() {
           var t = $('#tmr', el), G0 = g(); if (!t || !G0) return;
@@ -254,7 +318,7 @@
         }
         draw();
         tick = setInterval(timer, 250);
-        ['game', 'scans', 'quizzes', 'classes', 'games'].forEach(function (k) { subs.push(A.on(k, function () { if (A.cur === 'play' && !document.querySelector('.modal')) draw(); })); });
+        ['game', 'scans', 'quizzes', 'classes', 'games', 'results'].forEach(function (k) { subs.push(A.on(k, function () { if (A.cur === 'play' && !document.querySelector('.modal')) draw(); })); });
       },
       leave: function () { offAll(subs); clearInterval(tick); }
     };
@@ -289,7 +353,7 @@
         seen = null; lastKey = ''; phaseKey = null; lastPick = null; lastCount = null; boardAnim = '';
         function draw() {
           var G0 = g();
-          var head = '<div class="stars"></div><div class="sbar">' + A.fan() + A.wm('he') + (G0 ? '<span class="t" dir="auto">' + esc(G0.title) + '</span>' : '') + '<div class="grow"></div>' +
+          var head = '<div class="stars"></div><div class="sbar">' + A.mark() + A.wm('he') + (G0 ? '<span class="t" dir="auto">' + esc(G0.title) + '</span>' : '') + '<div class="grow"></div>' +
             '<div class="ring" id="sring" hidden><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" cx="50" cy="50" r="44" stroke-dasharray="276.5" stroke-dashoffset="0"/></svg><b></b></div>' +
             (G0 && G0.status === 'live' && G0.phase !== 'lobby' && G0.phase !== 'board' ? '<span class="count">' + (G0.q + 1) + ' / ' + G0.questions.length + '</span>' : '') + '<span class="bsd">בס״ד</span></div>';
           var body;
@@ -326,13 +390,13 @@
           var reveal = !!last, counts = last ? last.counts : null, tot = counts ? counts.reduce(function (a, b) { return a + b; }, 0) : 0, right = Q.kind === 'survey' ? [] : (Q.correct || []);
           return '<div class="opts" dir="' + (heb ? 'rtl' : 'ltr') + '" style="font-family:' + ff + '">' + ch.map(function (c, j) {
             var win = reveal && right.indexOf(j) >= 0, dim = reveal && right.length && !win, pct = counts && tot ? Math.round(counts[j] * 100 / tot) : 0;
-            return '<div class="opt c' + j + (win ? ' win' : '') + (dim ? ' dim' : '') + '">' + (counts ? '<span class="fill" data-w="' + pct + '"></span>' : '') + '<span class="lt">' + LET[j] + '</span><span class="tx">' + esc(c) + '</span>' +
+            return '<div class="opt c' + j + (win ? ' win' : '') + (dim ? ' dim' : '') + '">' + (counts ? '<span class="fill" data-w="' + pct + '"></span>' : '') + '<span class="lt s' + j + '"><i>' + LET[j] + '</i></span><span class="tx">' + esc(c) + '</span>' +
               (counts ? '<span class="cnt">' + (win ? '<span class="tick">✓</span>' : '') + counts[j] + '</span>' : '') + '</div>';
           }).join('') + '</div>';
         }
         function phaseBody(G0) {
           var Q = G0.questions[G0.q] || {};
-          if (G0.phase === 'lobby') return '<div class="lobby">' + A.fan('big float') + '<div class="title" dir="auto">' + esc(G0.title) + '</div><p style="font-size:clamp(20px,2.4vw,32px);margin:0;opacity:.9">Get your cards ready!</p><div class="classes">' + G0.classes.map(function (c, i) { return '<span style="animation-delay:' + (i * 0.08) + 's"><i class="dot" style="background:' + esc(c.color) + '"></i><bdi>' + esc(c.name) + '</bdi> · ' + c.n + '</span>'; }).join('') + '</div><div class="banner">Lechatchila Ariber!</div></div>';
+          if (G0.phase === 'lobby') return '<div class="lobby">' + A.fan('big float') + '<div class="title" dir="auto">' + esc(G0.title) + '</div><p style="font-size:clamp(20px,2.4vw,32px);margin:0;opacity:.9">Get your cards ready!</p><div class="classes">' + G0.classes.map(function (c, i) { return '<span style="animation-delay:' + (i * 0.08) + 's"><i class="dot" style="background:' + esc(c.color) + '"></i><bdi>' + esc(c.name) + '</bdi> · ' + c.n + '</span>'; }).join('') + '</div>' + prizeLine(G0) + '<div class="banner">Lechatchila Ariber!</div></div>';
           if (G0.phase === 'board') return board(G0);
           if (G0.phase === 'end') return finale(G0);
           var last = G0.phase === 'reveal' && G0.last && G0.last.q === G0.q ? G0.last : null;
@@ -346,7 +410,7 @@
           G0.classes.forEach(function (c) { perC[c.id] = 0; });
           Object.keys(merged).forEach(function (card) { var r = roster[card]; if (r && perC[r[1]] != null) { perC[r[1]]++; n++; } });
           var total = Object.keys(roster).length;
-          var names = G0.cfg && G0.cfg.showNames && total <= 80 ? '<div class="ngrid">' + Object.keys(roster).sort(function (a, b) { return a - b; }).map(function (card) { return '<span class="' + (merged[card] ? 'got' : '') + '" dir="auto">' + esc(roster[card][0]) + '</span>'; }).join('') + '</div>' : '';
+          var names = G0.cfg && G0.cfg.showNames && !G0.cfg.anon && total <= 80 ? '<div class="ngrid">' + Object.keys(roster).sort(function (a, b) { return a - b; }).map(function (card) { return '<span class="' + (merged[card] ? 'got' : '') + '" dir="auto">' + esc(roster[card][0]) + '</span>'; }).join('') + '</div>' : '';
           return qBlock(G0, Q) + tiles(G0, Q, null) + '<div id="live" style="display:grid;gap:clamp(14px,2.2vw,28px)">' + liveParts(G0) + '</div>';
         }
         function liveParts(G0) {
@@ -354,10 +418,15 @@
           G0.classes.forEach(function (c) { perC[c.id] = 0; });
           Object.keys(merged).forEach(function (card) { var r = roster[card]; if (r && perC[r[1]] != null) { perC[r[1]]++; n++; } });
           var total = Object.keys(roster).length;
-          var names = G0.cfg && G0.cfg.showNames && total <= 80 ? '<div class="ngrid">' + Object.keys(roster).sort(function (a, b) { return a - b; }).map(function (card) { return '<span class="' + (merged[card] ? 'got' : '') + '" dir="auto">' + esc(roster[card][0]) + '</span>'; }).join('') + '</div>' : '';
+          var names = G0.cfg && G0.cfg.showNames && !G0.cfg.anon && total <= 80 ? '<div class="ngrid">' + Object.keys(roster).sort(function (a, b) { return a - b; }).map(function (card) { return '<span class="' + (merged[card] ? 'got' : '') + '" dir="auto">' + esc(roster[card][0]) + '</span>'; }).join('') + '</div>' : '';
           return '<div class="spread"><div class="livecount"><span class="bigcount" id="bigc">' + n + '</span><span style="font-size:clamp(18px,2vw,26px);opacity:.9">of ' + total + ' answered</span>' + (G0.phase === 'closed' ? '<span class="closedtag">Round closed</span>' : '') + '</div>' +
             '<span style="opacity:.75;font-weight:700">' + A.markLine(Q) + '</span></div>' +
             '<div class="counts">' + G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div class="ccard"><div class="spread"><bdi style="font-weight:800">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + c.n + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; }).join('') + '</div>' + names;
+        }
+        function prizeLine(G0) {
+          var pz = (G0.prizes || []).map(function (p, i) { return [p, i]; }).filter(function (x) { return x[0]; });
+          if (!pz.length) return '';
+          return '<div class="prizeline"><span style="background:none;border:0;padding:0 4px">🏆 Playing for</span>' + pz.map(function (x) { return '<span><i class="medal m' + Math.min(x[1], 3) + '">' + (x[1] + 1) + '</i><bdi>' + esc(x[0]) + '</bdi></span>'; }).join('') + '</div>';
         }
         function board(G0) {
           var r = ranked(G0), last = G0.last && G0.last.q === G0.q ? G0.last : null, prevT = {};
@@ -384,19 +453,23 @@
             '<div class="podium">' + pod.map(function (c, i) {
               if (!c) return '<div></div>';
               var place = i === 1 ? 1 : i === 0 ? 2 : 3;
-              return '<div class="pod p' + place + '"><div class="rk">' + place + '</div><bdi>' + esc(c.name) + '</bdi><div class="pts" data-from="0" data-to="' + (G0.totals[c.id] || 0) + '">0</div></div>';
+              var pz = (G0.prizes || [])[place - 1];
+              return '<div class="pod p' + place + '"><div class="rk">' + place + '</div><bdi>' + esc(c.name) + '</bdi><div class="pts" data-from="0" data-to="' + (G0.totals[c.id] || 0) + '">0</div>' + (pz ? '<div class="prize">🏆 <bdi>' + esc(pz) + '</bdi></div>' : '') + '</div>';
             }).join('') + '</div>' +
             (r.length > 3 ? '<div class="board">' + r.slice(3).map(function (c, i) { return '<div class="brow"><span class="rk">' + (i + 4) + '</span><bdi>' + esc(c.name) + '</bdi><span class="pts">' + (G0.totals[c.id] || 0) + '</span></div>'; }).join('') + '</div>' : '') + top;
         }
         function controls(G0) {
-          var snd = '<button class="btn sm ghost" data-snd>' + (Snd.on ? 'Sound on' : 'Sound off') + '</button>';
+          var snd = '<button class="btn sm ghost" data-snd>' + (Snd.on ? 'Sound on' : 'Sound off') + '</button>' + (window.Music && Music.has() ? '<button class="btn sm ghost" data-mus>' + (Music.cfg().on ? 'Music on' : 'Music off') + '</button>' : '');
           if (!A.owner || !G0 || G0.status !== 'live') return '<div class="sctl">' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#' + (A.owner ? 'home' : 'scan') + '">Exit</a></div>';
           var act = A.nextAction(G0);
-          return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + '<button class="btn sm ghost" data-pick>Pick a student</button>' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
+          var alt = A.altAction(G0);
+          return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + (alt ? '<button class="btn sm ghost" data-alt>' + alt[0] + '</button>' : '') + '<button class="btn sm ghost" data-pick>Pick a student</button>' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
         }
         function bindControls(G0) {
           var a = root.querySelector('[data-act]'); if (a) a.onclick = function () { A.run(a, A.nextAction(G0)[1]); };
+          var al = root.querySelector('[data-alt]'); if (al) al.onclick = function () { var x = A.altAction(G0); if (x) A.run(al, x[1]); };
           var pk = root.querySelector('[data-pick]'); if (pk) pk.onclick = function () { A.run(pk, function () { return H.pick(); }); };
+          var mu = root.querySelector('[data-mus]'); if (mu) mu.onclick = function () { mu.textContent = Music.toggle() ? 'Music on' : 'Music off'; };
           var sn = root.querySelector('[data-snd]'); if (sn) sn.onclick = function () { Snd.set(!Snd.on); sn.textContent = Snd.on ? 'Sound on' : 'Sound off'; };
           var f = root.querySelector('[data-fs]'); if (f) f.onclick = function () { var d = document.documentElement; try { (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen()).catch(function () { }); } catch (e) { } };
           var hint = root.querySelector('#shint'); if (hint) root.addEventListener('pointerdown', function () { setTimeout(function () { if (Snd.ready()) hint.remove(); }, 100); }, { once: true });
@@ -414,6 +487,7 @@
         }
         function sounds(G0) {
           var k = G0 ? G0.id + ':' + G0.q + ':' + G0.phase : 'none';
+          if (window.Music) Music.scene(!G0 ? 'welcome' : ({ lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2);
           if (phaseKey !== null && k !== phaseKey && G0) {
             Snd.play({ open: 'open', closed: 'close', reveal: 'reveal', board: 'board', end: 'fanfare', lobby: 'open' }[G0.phase]);
           }
@@ -483,10 +557,12 @@
         ['game', 'scans', 'settings', 'live', 'results'].forEach(function (k) { subs.push(A.on(k, onChange)); });
         document.addEventListener('keydown', keys);
       },
-      leave: function () { offAll(subs); clearInterval(tick); if (root) root.remove(); root = null; document.removeEventListener('keydown', keys); $$('.confetti,.pick').forEach(function (c) { c.remove(); }); }
+      leave: function () { if (window.Music) Music.scene(null); offAll(subs); clearInterval(tick); if (root) root.remove(); root = null; document.removeEventListener('keydown', keys); $$('.confetti,.pick').forEach(function (c) { c.remove(); }); }
     };
     function keys(e) {
-      if (!A.owner || e.target.closest('input,textarea,select')) return;
+      if (e.target.closest('input,textarea,select')) return;
+      if ((e.key === 'm' || e.key === 'M') && window.Music && Music.has()) { var on = Music.toggle(); var mb = document.querySelector('[data-mus]'); if (mb) mb.textContent = on ? 'Music on' : 'Music off'; A.note(on ? 'Music on' : 'Music off'); return; }
+      if (!A.owner) return;
       var G0 = g(); if (!G0 || G0.status !== 'live') return;
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { var act = A.nextAction(G0); if (act) { e.preventDefault(); A.run(null, act[1]); } }
       if (e.key === 'p' || e.key === 'P') A.run(null, function () { return H.pick(); });

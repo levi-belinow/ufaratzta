@@ -186,7 +186,7 @@
             if (!card) return;
             used.add(card); c.students.push({ id: A.newId(), name: x.name, card: card }); touched[c.id] = c; added++;
           });
-          for (var id in touched) { var c = touched[id]; await A.save('classes/' + id, { name: c.name, color: c.color, order: c.order || 0, students: c.students }); }
+          for (var id in touched) { var c = touched[id]; await A.save('classes/' + id, { name: c.name, color: c.color, order: c.order || 0, rebbe: c.rebbe || '', students: c.students }); }
           close(); A.note(added + ' students added' + (made ? ' · ' + made + ' new class' + (made > 1 ? 'es' : '') : '') + (skipped ? ' · ' + skipped + ' already there' : ''), 4000);
         };
       }
@@ -376,7 +376,7 @@
             '<div class="list" style="margin-top:10px;max-height:40vh;overflow:auto">' + res.qs.map(function (q, k) {
               var ch = A.qChoices(q);
               return '<div class="item" style="display:block"><div class="spread"><b dir="' + (q.lang === 'he' ? 'rtl' : 'ltr') + '" style="flex:1 1 220px"><bdi>' + (k + 1) + '.</bdi> ' + esc(q.text) + '</b><span class="pill">' + (q.kind === 'survey' ? 'Survey' : q.kind === 'tf' ? 'True / false' : 'Multiple choice') + (q._file ? ' · picture' : '') + (q.timer ? ' · ' + q.timer + 's' : '') + '</span></div>' +
-                '<div class="rowx small" style="margin-top:6px" dir="' + (q.lang === 'en' ? 'ltr' : 'rtl') + '">' + ch.map(function (a, j) { var ok = q.correct.indexOf(j) >= 0; return '<span class="rowx" style="gap:4px' + (ok ? ';font-weight:800;color:var(--ok)' : '') + '"><span class="L L' + j + '" style="font-size:12px">' + LET[j] + '</span><bdi>' + esc(a || '—') + '</bdi>' + (ok ? ' ✓' : '') + '</span>'; }).join('') + '</div></div>';
+                '<div class="rowx small" style="margin-top:6px" dir="' + (q.lang === 'en' ? 'ltr' : 'rtl') + '">' + ch.map(function (a, j) { var ok = q.correct.indexOf(j) >= 0; return '<span class="rowx" style="gap:4px' + (ok ? ';font-weight:800;color:var(--ok)' : '') + '">' + A.Lb(j, ' style="font-size:12px"') + '<bdi>' + esc(a || '—') + '</bdi>' + (ok ? ' ✓' : '') + '</span>'; }).join('') + '</div></div>';
             }).join('') + '</div></div>' +
             '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="qGo">Add ' + res.qs.length + ' questions</button></div>';
           $('#qGo', st).onclick = async function () {
@@ -392,5 +392,6 @@
       }
     });
   };
+  A.dropZone = dropZone;
   A._import = { fromRows: fromRows, fromText: fromText, correctFrom: correctFrom };
 })();

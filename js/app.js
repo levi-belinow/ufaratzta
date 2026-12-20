@@ -48,10 +48,22 @@
   App.wm = function (lang, style) {
     var st = style ? ' style="' + style + '"' : '';
     return lang === 'en'
-      ? '<span class="wm eng" dir="ltr"' + st + '><span>Gishma</span><span class="k">C</span><span class="c2">ard</span></span>'
-      : '<span class="wm heb" dir="rtl"' + st + '><span>געשמא</span><span class="k">ק</span><span class="c2">ארד</span></span>';
+      ? '<span class="wm eng" dir="ltr"' + st + '><span>Gishma</span><span class="k"><b>C</b></span><span class="c2">ard</span></span>'
+      : '<span class="wm heb" dir="rtl"' + st + '><span>געשמא</span><span class="k"><b>ק</b></span><span class="c2">ארד</span></span>';
   };
+  /* an answer badge in its colour and shape: א square, ב circle, ג triangle, ד star */
+  App.Lb = function (j, attrs) { return '<span class="L L' + j + '"' + (attrs || '') + '><i>' + LET[j] + '</i></span>'; };
   App.fan = function (cls) { return '<span class="fan ' + (cls || '') + '" aria-hidden="true"><i>ד</i><i>ג</i><i>ב</i><i>א</i></span>'; };
+  /* the logo mark: a fan of answer-coloured cards with a scan card in front */
+  App.mark = function (cls) {
+    var cards = [['#34D399', '#10B981', -40], ['#FFC24D', '#F59E0B', -14], ['#FF6B86', '#F43F5E', 14], ['#5B8CFF', '#2F6BFF', 40]];
+    return '<svg class="mark ' + (cls || '') + '" viewBox="0 0 56 50" aria-hidden="true"><defs>' + cards.map(function (c, i) { return '<linearGradient id="gm' + i + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[1] + '"/></linearGradient>'; }).join('') + '</defs>' +
+      '<g transform="translate(28 47)">' + cards.map(function (c, i) { return '<rect transform="rotate(' + c[2] + ')" x="-10" y="-36" width="20" height="28" rx="4" fill="url(#gm' + i + ')" stroke="#fff" stroke-width="2"/>'; }).join('') +
+      '<rect x="-10.5" y="-40" width="21" height="29" rx="4.5" fill="#fff"/><rect x="-6" y="-34" width="12" height="12" rx="1.3" fill="#141832"/>' +
+      '<g fill="#fff"><rect x="-3.6" y="-31.6" width="2.4" height="2.4"/><rect x="1.2" y="-31.6" width="2.4" height="2.4"/><rect x="-1.2" y="-29.2" width="2.4" height="2.4"/><rect x="-3.6" y="-26.8" width="2.4" height="2.4"/><rect x="1.2" y="-26.8" width="2.4" height="2.4"/></g>' +
+      '<text x="0" y="-14" text-anchor="middle" font-family="Secular One,Rubik,sans-serif" font-size="8" fill="#4338CA">א</text></g>' +
+      '<path d="M47 3l1.4 3.4 3.4 1.4-3.4 1.4L47 12.6l-1.4-3.4-3.4-1.4 3.4-1.4z" fill="#FFC233" stroke="#fff" stroke-width=".9"/></svg>';
+  };
 
   /* question pictures: shrunk in the browser and kept as their own small documents */
   var imgCache = {};
@@ -211,6 +223,7 @@
     var main = $('main'); main.innerHTML = '';
     window.scrollTo(0, 0);
     if (App.views[v]) App.views[v].render(main);
+    if (window.Music) Music.refresh();
   }
   App.route = route;
 

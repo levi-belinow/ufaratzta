@@ -35,6 +35,7 @@
         var played = qs.map(function (Q, i) { return !!rq[i]; });
         el.innerHTML =
           '<div class="spread"><button class="btn sm ghost" id="back">← All games</button><div class="rowx"><button class="btn sm ghost" id="copy">Copy table</button><button class="btn sm" id="csv">Download CSV</button><button class="btn sm red" id="del">Delete game</button></div></div>' +
+          (g.status !== 'live' ? '<div style="margin-top:14px">' + A.awardsPanel(g) + '</div>' : '') +
           '<h1 style="margin-top:14px" dir="auto">' + esc(g.title) + '</h1><p class="muted">' + new Date(g.created).toLocaleString() + ' · quiz: <span dir="auto">' + esc(g.quizTitle) + '</span> · ' + played.filter(Boolean).length + ' of ' + qs.length + ' questions played</p>' +
           '<div class="two"><div class="panel"><h3>Final standings</h3><div class="list">' + A.ranked(g).map(function (c, i) { return '<div class="team"><span class="muted">' + (i + 1) + '</span><span><span class="dot" style="background:' + esc(c.color) + '"></span> <b dir="auto">' + esc(c.name) + '</b></span><span class="pts">' + (g.totals[c.id] || 0) + '</span><span></span></div>'; }).join('') + '</div></div>' +
           '<div class="panel"><h3>Bonuses & behaviour</h3><div class="list log">' + ((g.log || []).slice().reverse().map(function (e) { return '<div class="item"><b style="color:' + (e.pts >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + (e.pts > 0 ? '+' : '') + e.pts + '</b><span class="grow"><span dir="auto">' + esc(cname[e.c] || '') + '</span> · <span dir="auto">' + esc(e.why) + '</span></span></div>'; }).join('') || '<p class="small muted">None.</p>') + '</div></div></div>' +
@@ -53,6 +54,7 @@
           return '\ufeff' + rows.map(function (r) { return r.map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
         }
         $('#back', el).onclick = list;
+        A.bindAwards(el, g);
         $('#csv', el).onclick = function () { A.downloadFile((g.title || 'game').replace(/[^\w\u0590-\u05FF -]/g, '') + ' results.csv', csv()); };
         $('#copy', el).onclick = function () { navigator.clipboard.writeText(csv().replace(/^\ufeff/, '').replace(/,/g, '\t')).then(function () { A.note('Copied — paste into a spreadsheet'); }, function () { A.note('Couldn’t copy here'); }); };
         $('#del', el).onclick = function () {

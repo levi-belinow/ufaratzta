@@ -1,10 +1,12 @@
 /* Card reader: finds answer cards in a grayscale image and reads
-   which card it is (by its 6x6 pattern) and which edge is on top
-   (0 = א, 1 = ב, 2 = ג, 3 = ד).
+   which card it is (by its 6x6 pattern) and which printed edge is on top.
+   Held in portrait: א top, ב left, ג bottom, ד right — so the answer is
+   EDGE_ANS[edge] with edges numbered top 0, right 1, bottom 2, left 3.
    Works in a Web Worker, the page, or Node (for tests). */
 (function (root) {
   'use strict';
   var G = 8, N = 6, SHARP = 0.6;           // 8x8 grid: 1-cell black border + 6x6 data
+  var EDGE_ANS = [0, 3, 2, 1];             // top א, right ד, bottom ג, left ב
   var LO = null, HI = null, NC = 0;
 
   function pc(x) {
@@ -176,7 +178,7 @@
     // which printed edge points up in the picture
     var mids = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], bestE = 0, bestY = Infinity;
     for (var e = 0; e < 4; e++) { var mp = mids[(e + m.r) % 4], pt = mapPt(M, mp[0], mp[1]); if (pt[1] < bestY) { bestY = pt[1]; bestE = e; } }
-    return { card: m.k + 1, answer: bestE, err: m.err, corners: Q };
+    return { card: m.k + 1, answer: EDGE_ANS[bestE], edge: bestE, err: m.err, corners: Q };
   }
 
   function detect(gray, w, h, opt) {
