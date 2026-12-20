@@ -341,3 +341,12 @@ th{font-size:13px;color:var(--mute);font-weight:800}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
 @media(max-height:780px){.screen .qwrap img{max-height:24vh}.screen .qtext{font-size:clamp(24px,3.2vw,48px)}.screen .opts{gap:10px}.screen .ccard{padding:8px 12px}.screen .ccard .bar{margin-top:5px;height:8px}.sbar{padding-block:8px}.ring{width:56px;height:56px}}
+
+/* file drop zone */
+.drop{display:grid;place-items:center;gap:6px;text-align:center;border:2.5px dashed color-mix(in srgb,var(--b2) 45%,var(--line));border-radius:20px;padding:28px 18px;cursor:pointer;background:var(--soft);transition:border-color .2s,background .2s,transform .2s;margin-top:10px}
+.drop:hover,.drop:focus-visible,.drop.over{border-color:var(--b2);background:color-mix(in srgb,var(--b2) 14%,var(--surface));transform:scale(1.01);outline:none}
+.drop .dicon{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--grad);color:#fff;font-size:26px;box-shadow:var(--shadow2)}
+.drop b{font:600 19px/1.2 var(--disp)}
+.drop.compact{grid-auto-flow:column;justify-content:start;padding:10px 16px;gap:12px}
+.drop.compact .dicon{width:36px;height:36px;font-size:18px;border-radius:12px}
+.drop.compact b{font-size:15px}.drop.compact .small{display:none}.drop.compact .btn{margin-inline-start:auto}
