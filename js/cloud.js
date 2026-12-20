@@ -7,12 +7,20 @@
   var V = '11.10.0', BASE = 'https://www.gstatic.com/firebasejs/' + V + '/';
   var Cloud = window.Cloud = { user: null };
 
-  Cloud.available = function () { return !!window.FIREBASE_CONFIG && !(window.claude && window.claude.use); };
+  /* settings come from js/config.js: either window.FIREBASE_CONFIG, or Firebase's own snippet
+     ("const firebaseConfig = {...};") pasted over the whole file */
+  function cfg() {
+    var c = window.FIREBASE_CONFIG;
+    try { if (!c && typeof firebaseConfig !== 'undefined') c = firebaseConfig; } catch (e) { }
+    return c && /^AIza[0-9A-Za-z_-]{30,}$/.test(String(c.apiKey || '')) && c.projectId ? c : null;
+  }
+  Cloud.config = cfg;
+  Cloud.available = function () { return !!cfg() && !(window.claude && window.claude.use); };
 
   Cloud.init = async function () {
     var mods = await Promise.all([import(BASE + 'firebase-app.js'), import(BASE + 'firebase-auth.js'), import(BASE + 'firebase-firestore.js')]);
     var appM = mods[0], authM = mods[1], fsM = mods[2];
-    var app = appM.initializeApp(window.FIREBASE_CONFIG);
+    var app = appM.initializeApp(cfg());
     Cloud.M = { auth: authM, fs: fsM };
     Cloud.fs = fsM.initializeFirestore(app, { ignoreUndefinedProperties: true });
     Cloud.auth = authM.getAuth(app);
