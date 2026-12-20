@@ -44,20 +44,49 @@
       classes: chosen.map(function (c) { return { id: c.id, name: c.name, color: c.color, n: (c.students || []).length, rebbe: c.rebbe || '' }; }),
       prizes: (opts.prizes || []).slice(),
       tiebreak: A.clone(quiz.tiebreak || []).filter(function (q) { return q.text && (q.correct || []).length && q.kind !== 'survey'; }), tbUsed: 0, tbw: {},
-      roster: roster, totals: totals, log: [], last: null,
+      roster: roster, totals: totals, log: [], last: null, paused: false, autoDev: A.dev, autoAt: null,
       fonts: { he: quiz.fontHe || s.fontHe, en: quiz.fontEn || s.fontEn },
-      cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, anon: opts.anon != null ? !!opts.anon : s.anon !== false, showNames: opts.anon != null ? !opts.anon : s.anon === false, showTop: s.showTop !== false, boardEvery: opts.boardEvery != null ? +opts.boardEvery : (s.boardEvery != null ? +s.boardEvery : 1) }
+      cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, auto: opts.auto || { on: !!s.autoOn, ans: s.autoAns || 30, rev: s.autoRev || 8, board: s.autoBoard || 8 }, anon: opts.anon != null ? !!opts.anon : s.anon !== false, showNames: opts.anon != null ? !opts.anon : s.anon === false, showTop: s.showTop !== false, boardEvery: opts.boardEvery != null ? +opts.boardEvery : (s.boardEvery != null ? +s.boardEvery : 1) }
     };
     await A.save('games/' + id, game);
     await A.save('results/' + id, { q: {}, streak: {} });
     await A.save('config/live', { gid: id });
     return id;
   };
+  /* ---- automatic play: how long each step lasts ---- */
+  function auto(G0) { var a = G0 && G0.cfg && G0.cfg.auto; return a && a.on ? a : null; }
+  function ansMs(G0, Q) { var a = auto(G0); return ((+Q.timer) || (a ? +a.ans || 30 : 0)) * 1000; }
+  function stepMs(G0, phase) { var a = auto(G0); if (!a) return 0; return phase === 'closed' ? 2500 : phase === 'reveal' ? (+a.rev || 8) * 1000 : phase === 'board' ? (+a.board || 8) * 1000 : 0; }
+  // the timing fields for a new phase (paused: nothing runs until Continue)
+  function timing(G0, phase, Q) {
+    var now = Date.now(), t = { timerEnd: null, timerDur: null, autoAt: null, pauseLeft: null };
+    if (phase === 'open') { var d = ansMs(G0, Q || {}); if (d) { t.timerDur = d; if (!G0.paused) t.timerEnd = now + d; } }
+    else { var m = stepMs(G0, phase); if (m && !G0.paused) t.autoAt = now + m; }
+    return t;
+  }
+  A.autoOf = auto;
   H.open = function (qi) {
-    var Q = g().questions[qi];
-    return upd({ q: qi, phase: 'open', closedAt: null, timerEnd: Q && +Q.timer ? Date.now() + Q.timer * 1000 : null });
+    var G0 = g(), Q = G0.questions[qi];
+    return upd(Object.assign({ q: qi, phase: 'open', closedAt: null }, timing(G0, 'open', Q)));
   };
-  H.finish = function () { if (g().phase !== 'open') return Promise.resolve(); return upd({ phase: 'closed', closedAt: Date.now(), timerEnd: null }); };
+  H.finish = function () { var G0 = g(); if (G0.phase !== 'open') return Promise.resolve(); return upd(Object.assign({ phase: 'closed', closedAt: Date.now() }, timing(G0, 'closed'))); };
+  H.pause = function () {
+    var G0 = g(), now = Date.now(), left = G0.phase === 'open' ? (G0.timerEnd ? G0.timerEnd - now : null) : (G0.autoAt ? G0.autoAt - now : null);
+    return upd({ paused: true, pauseLeft: left == null ? null : Math.max(1500, left), timerEnd: null, autoAt: null });
+  };
+  H.resume = function () {
+    var G0 = g(), now = Date.now(), p = { paused: false, pauseLeft: null, autoDev: A.dev }, Q = G0.questions[G0.q] || {};
+    if (G0.phase === 'open') { var d = G0.pauseLeft || ansMs(G0, Q); if (d) { p.timerEnd = now + d; p.timerDur = G0.timerDur || ansMs(G0, Q); } }
+    else { var m = G0.pauseLeft || stepMs(G0, G0.phase); if (m) p.autoAt = now + m; }
+    return upd(p);
+  };
+  H.setAuto = function (on) {
+    var G0 = g(), cfg = A.clone(G0.cfg || {}); cfg.auto = Object.assign({ ans: 30, rev: 8, board: 8 }, cfg.auto || {}, { on: !!on });
+    var G1 = Object.assign({}, G0, { cfg: cfg, paused: false }), Q = G0.questions[G0.q] || {}, p = { cfg: cfg, paused: false, pauseLeft: null, autoDev: A.dev };
+    if (G0.phase === 'open') { if (!G0.timerEnd) Object.assign(p, timing(G1, 'open', Q)); }
+    else if (G0.phase !== 'lobby' && G0.phase !== 'end') p.autoAt = on ? Date.now() + stepMs(G1, G0.phase) : null;
+    return upd(p);
+  };
   H.reveal = async function () {
     var G0 = g(), qi = G0.q;
     if (G0.scored && G0.scored[qi]) return upd({ phase: 'reveal' });
@@ -72,18 +101,18 @@
     var scored = Object.assign({}, game.scored || {}); scored[qi] = true;
     var rq = {}; rq[qi] = { resp: res.resp, per: res.per, stud: res.stud, counts: res.counts };
     await A.save('results/' + gid(), { q: rq, streak: res.streak }, 'update');
-    await upd({ phase: 'reveal', totals: totals, tbw: tbw, log: log, scored: scored, last: { q: qi, per: res.per, counts: res.counts, bonuses: res.bonuses, up: up, upBy: upBy, tbWin: res.tbWin } });
+    await upd({ phase: 'reveal', autoAt: timing(game, 'reveal').autoAt, totals: totals, tbw: tbw, log: log, scored: scored, last: { q: qi, per: res.per, counts: res.counts, bonuses: res.bonuses, up: up, upBy: upBy, tbWin: res.tbWin } });
     A.G.scans.forEach(function (sd) { if (sd._id) A.save('scans/' + sd._id, null, 'delete'); });
   };
-  H.board = function () { return upd({ phase: 'board' }); };
+  H.board = function () { var G0 = g(); return upd(Object.assign({ phase: 'board' }, timing(G0, 'board'))); };
   H.tiebreak = function () {
     var G0 = g(), grp = tieGroup(G0); if (!grp || !needTb(G0)) return H.end();
     var Q = A.clone(G0.tiebreak[G0.tbUsed || 0]); Q.tb = true; Q.tbClasses = grp.ids; Q.tbPlace = grp.place; Q.mode = 'percent';
     var qs = G0.questions.concat([Q]);
-    return upd({ questions: qs, tbUsed: (G0.tbUsed || 0) + 1, q: qs.length - 1, phase: 'open', closedAt: null, timerEnd: +Q.timer ? Date.now() + Q.timer * 1000 : null });
+    return upd(Object.assign({ questions: qs, tbUsed: (G0.tbUsed || 0) + 1, q: qs.length - 1, phase: 'open', closedAt: null }, timing(G0, 'open', Q)));
   };
   H.next = function () { var G0 = g(); return G0.q + 1 < G0.questions.length ? H.open(G0.q + 1) : H.end(); };
-  H.end = function () { return upd({ phase: 'end', status: 'ended', ended: Date.now(), timerEnd: null }); };
+  H.end = function () { return upd({ phase: 'end', status: 'ended', ended: Date.now(), timerEnd: null, autoAt: null }); };
   H.points = function (cid, pts, why) {
     var game = g(), totals = A.clone(game.totals || {}), log = (game.log || []).slice();
     totals[cid] = (totals[cid] || 0) + pts;
@@ -159,11 +188,32 @@
   }
   A.score = score;
 
-  /* timer: an owner device closes the round when time is up */
+  /* the clock: closes the round when time is up and, in automatic play, takes the next step.
+     One device runs it (the one that started or continued the game); another takes over if it's gone for a few seconds. */
+  var acted = '', allSince = 0;
   setInterval(function () {
-    var G0 = g(); if (!A.owner || !G0 || G0.phase !== 'open' || !G0.timerEnd) return;
-    if (Date.now() > G0.timerEnd + 300 && !H._closing) { H._closing = true; H.finish().finally(function () { H._closing = false; }); }
-  }, 500);
+    var G0 = g(); if (!A.owner || !G0 || G0.status !== 'live' || G0.paused || H._busy) return;
+    var now = Date.now(), mine = !G0.autoDev || G0.autoDev === A.dev, key = G0.id + ':' + G0.q + ':' + G0.phase;
+    function act(fn, at) {
+      if (!mine && now < at + 4000) return;                       // the main device will do it
+      if (acted === key) return; acted = key; H._busy = true;
+      Promise.resolve(mine ? null : upd({ autoDev: A.dev })).then(fn).catch(function (e) { console.error(e); acted = ''; }).finally(function () { H._busy = false; });
+    }
+    if (G0.phase === 'open') {
+      if (G0.timerEnd && now > G0.timerEnd + 300) return act(H.finish, G0.timerEnd);
+      // automatic play: everyone has answered -> 3 more seconds, then close
+      var Q = G0.questions[G0.q] || {}, r = G0.roster || {}, need = Object.keys(r).filter(function (c) { return !Q.tb || (Q.tbClasses || []).indexOf(r[c][1]) >= 0; }), m = A.merged();
+      if (auto(G0) && need.length && need.every(function (c) { return m[c]; })) {
+        if (!allSince) allSince = now;
+        if (mine && now - allSince > 600 && (!G0.timerEnd || G0.timerEnd - now > 3500) && acted !== key + ':all') { acted = key + ':all'; upd({ timerEnd: now + 3000, timerDur: G0.timerDur || 3000 }); }
+      } else allSince = 0;
+      return;
+    }
+    allSince = 0;
+    if (!auto(G0) || !G0.autoAt || now < G0.autoAt) return;
+    if (G0.phase === 'closed') return act(H.reveal, G0.autoAt);
+    if (G0.phase === 'reveal' || G0.phase === 'board') { var a = A.nextAction(G0); if (a) act(a[1], G0.autoAt); }
+  }, 400);
 
   /* the one big button for each phase */
   function boardDue(G0) {
@@ -263,15 +313,22 @@
         var PLACES = ['1st place · מקום ראשון', '2nd place · מקום שני', '3rd place · מקום שלישי', '4th place', '5th place', '6th place', '7th place', '8th place', '9th place', '10th place'];
         function optionsHtml(keep) {
           var s = A.settings(), be = keep ? keep.boardEvery : s.boardEvery != null ? +s.boardEvery : 1, anon = keep ? keep.anon : s.anon !== false, pz0 = keep ? keep.prizes : s.prizes, pz = (pz0 && pz0.length ? pz0.concat(pz0.length < 3 ? ['', '', ''].slice(pz0.length) : []) : ['', '', '']).slice(0, 10);
-          return '<div class="gopts"><div class="f2"><div><label for="gbe">Leaderboard on the screen</label><select id="gbe">' +
+          var au = keep && keep.auto ? keep.auto : { on: !!s.autoOn, ans: s.autoAns || 30, rev: s.autoRev || 8, board: s.autoBoard || 8 };
+          return '<div class="gopts"><div><label>How the game runs</label><div class="seg" id="gauto"><button type="button" data-v="1"' + (au.on ? ' class="on"' : '') + '>▶ Automatic</button><button type="button" data-v="0"' + (!au.on ? ' class="on"' : '') + '>I press Next</button></div>' +
+            '<div class="autotimes" id="gautot"' + (au.on ? '' : ' hidden') + '><label>Time to answer <input type="number" id="gaA" min="5" max="600" value="' + au.ans + '"> sec</label><label>Show the answer <input type="number" id="gaR" min="2" max="120" value="' + au.rev + '"> sec</label><label>Leaderboard <input type="number" id="gaB" min="2" max="120" value="' + au.board + '"> sec</label></div>' +
+            '<div class="small muted" id="gautoh">' + autoHelp(au.on) + '</div></div>' +
+            '<div class="f2"><div><label for="gbe">Leaderboard on the screen</label><select id="gbe">' +
             [[1, 'After every question'], [3, 'Every 3 questions'], [5, 'Every 5 questions'], [10, 'Every 10 questions'], [20, 'Every 20 questions'], [0, 'Only at the end']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === be ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
             '<div><label>Student names on the projector</label><div class="seg" id="ganon"><button type="button" data-v="1"' + (anon ? ' class="on"' : '') + '>Anonymous</button><button type="button" data-v="0"' + (!anon ? ' class="on"' : '') + '>Show who answered</button></div><div class="small muted" id="ganonh">' + anonHelp(anon) + '</div></div></div>' +
             '<details class="prizes"' + (pz.some(Boolean) ? ' open' : '') + '><summary><span class="pz-ic" aria-hidden="true">🏆</span><span><b>Prizes</b> <span class="muted">(optional)</span><span class="small muted" style="display:block">What the winning classes get — shown on the screen and printed on the certificates.</span></span></summary>' +
             '<div class="stack" id="gpz" style="margin-top:10px">' + pz.map(prizeRow).join('') + '</div><button type="button" class="btn sm ghost" id="gpzadd" style="margin-top:8px">Add a place</button></details></div>';
         }
+        function autoHelp(on) { return on ? 'The game moves on by itself — you start it, and can pause, continue or skip ahead any time. A question’s own timer wins over “Time to answer”; if everyone has answered, it moves on after 3 seconds.' : 'You press the button for every step: show the question, finish the round, reveal, leaderboard, next.'; }
         function anonHelp(anon) { return anon ? 'The screen shows only how many answered. You still see every student’s answer on this page.' : 'The screen lists students’ names as they answer (never what they answered).'; }
         function prizeRow(v, i) { return '<div class="pzrow"><span class="medal m' + Math.min(i, 3) + '">' + (i + 1) + '</span><input dir="auto" data-pz placeholder="' + PLACES[i] + (i === 0 ? ' — e.g. Pizza party · פיצה' : '') + '" value="' + esc(v || '') + '"></div>'; }
         function bindOptions() {
+          var sa = $('#gauto', el);
+          if (sa) sa.onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; $$('button', sa).forEach(function (x) { x.classList.toggle('on', x === b); }); var on = b.dataset.v === '1'; $('#gautot', el).hidden = !on; $('#gautoh', el).textContent = autoHelp(on); };
           var seg = $('#ganon', el); if (!seg) return;
           seg.onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; $$('button', seg).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#ganonh', el).textContent = anonHelp(b.dataset.v === '1'); };
           $('#gpzadd', el).onclick = function () { var box = $('#gpz', el), n = box.children.length; if (n >= 10) return; box.insertAdjacentHTML('beforeend', prizeRow('', n)); box.lastElementChild.querySelector('input').focus(); };
@@ -280,7 +337,8 @@
           var prizes = $$('[data-pz]', el).map(function (i) { return i.value.trim(); });
           while (prizes.length && !prizes[prizes.length - 1]) prizes.pop();
           var on = $('#ganon .on', el);
-          return { boardEvery: +$('#gbe', el).value, anon: on ? on.dataset.v === '1' : true, prizes: prizes };
+          var ao = $('#gauto .on', el), num = function (id, d, lo, hi) { var v = parseInt(($('#' + id, el) || {}).value, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); };
+          return { boardEvery: +$('#gbe', el).value, anon: on ? on.dataset.v === '1' : true, prizes: prizes, auto: { on: ao ? ao.dataset.v === '1' : false, ans: num('gaA', 30, 5, 600), rev: num('gaR', 8, 2, 120), board: num('gaB', 8, 2, 120) } };
         }
         /* the start screen: 1 choose a quiz (import / write / pick), 2 choose classes, 3 options and start */
         var selQ = null, form = null;
@@ -342,7 +400,8 @@
             if (!quiz) { A.note('Choose a quiz first.'); return; }
             if (!(quiz.questions || []).length) { A.note('That quiz has no questions yet.'); return; }
             var o = readOptions(), st = A.settings(), gname = $('#gt', el).value.trim();
-            if (st.boardEvery !== o.boardEvery || st.anon !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes)) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon: o.anon, prizes: o.prizes }));
+            if (st.boardEvery !== o.boardEvery || st.anon !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes) || !!st.autoOn !== o.auto.on || st.autoAns !== o.auto.ans || st.autoRev !== o.auto.rev || st.autoBoard !== o.auto.board)
+              A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon: o.anon, prizes: o.prizes, autoOn: o.auto.on, autoAns: o.auto.ans, autoRev: o.auto.rev, autoBoard: o.auto.board }));
             var startIt = function () { form = null; return A.run(go, function () { return H.start(quiz.id, ids, gname, o); }); };
             var tbN = (quiz.tiebreak || []).filter(function (q) { return q.text && (q.correct || []).length; }).length;
             if (tbN < 3 && ids.length > 1) tbAsk(quiz, tbN, startIt); else startIt();
@@ -406,7 +465,7 @@
               : '<p style="margin:14px 0">Classes are ready. When you show question 1, scanning opens on every phone.</p>') +
             '<div class="rowx" style="margin-top:14px">' + (act ? '<button class="btn big ' + act[2] + '" id="act">' + act[0] + '</button>' : '') +
             (G0.phase === 'open' ? '<button class="btn ghost" id="skipRev">Finish & reveal</button>' : '') + (A.altAction(G0) ? '<button class="btn ghost" id="alt">' + A.altAction(G0)[0] + '</button>' : '') + '</div>' +
-            (G0.phase === 'reveal' || G0.phase === 'board' ? '<p class="small muted" style="margin:8px 0 0">' + boardNote(G0) + '</p>' : '') + '</div>' +
+            (G0.phase === 'reveal' || G0.phase === 'board' ? '<p class="small muted" style="margin:8px 0 0">' + boardNote(G0) + '</p>' : '') + autoBar(G0) + '</div>' +
             (showQ ? '<div class="panel"><div class="spread"><h3 style="margin:0">Answers in: ' + answered + ' of ' + total + '</h3>' + (done ? '' : '<span class="small muted">' + scanners + ' scanner' + (scanners === 1 ? '' : 's') + ' this round</span>') + '</div><div class="stack" style="margin-top:10px">' +
               G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div><div class="spread small"><span><span class="dot" style="background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></span><span>' + perC[c.id] + ' / ' + c.n + '</span></div><div class="bar"><i style="width:' + pct + '%;background:' + esc(c.color) + '"></i></div></div>'; }).join('') + '</div></div>' + whoPanel(G0, done) : '') +
             '</div><div class="stack">' +
@@ -420,6 +479,8 @@
           if ($('#act', el)) $('#act', el).onclick = function () { A.run(this, act[1]); };
           if ($('#skipRev', el)) $('#skipRev', el).onclick = function () { A.run(this, H.reveal); };
           if ($('#alt', el)) $('#alt', el).onclick = function () { A.run(this, A.altAction(G0)[1]); };
+          if ($('#abPause', el)) $('#abPause', el).onclick = function () { A.run(this, G0.paused ? H.resume : H.pause); };
+          if ($('#abMode', el)) $('#abMode', el).onclick = function () { A.run(this, function () { return H.setAuto(!auto(G0)); }); };
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
           $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = A.invite;
@@ -427,6 +488,13 @@
           $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
           $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
           timer();
+        }
+        function autoBar(G0) {
+          var a = auto(G0);
+          if (!a) return '<div class="autobar manual"><span class="abs">✋ <b>Manual</b> — you press each step</span><button class="btn sm ghost" id="abMode">▶ Switch to automatic</button></div>';
+          if (G0.phase === 'lobby') return '<div class="autobar"><span class="abs">▶ <b>Automatic</b> — press <b>Show question 1</b> and the game runs by itself</span><button class="btn sm ghost" id="abMode">Switch to manual</button></div>';
+          return '<div class="autobar' + (G0.paused ? ' paused' : '') + '"><span class="abs">' + (G0.paused ? '⏸ <b>Paused</b> — nothing moves until you continue' : '▶ <b>Automatic</b> — <span id="abNext">next step soon</span>') + '</span>' +
+            '<button class="btn sm ' + (G0.paused ? 'gold' : '') + '" id="abPause">' + (G0.paused ? '▶ Continue' : '⏸ Pause') + '</button><button class="btn sm ghost" id="abMode">Switch to manual</button></div>';
         }
         function boardNote(G0) {
           var n = G0.cfg && G0.cfg.boardEvery != null ? +G0.cfg.boardEvery : 1;
@@ -450,7 +518,10 @@
           return '<details class="panel who" id="who"' + (whoOpen ? ' open' : '') + '><summary><span><b>Who answered what</b><span class="small muted" style="display:block">Only you see this' + (anon ? ' — the projector stays anonymous' : '') + '</span></span><span class="btn sm ghost">' + (whoOpen ? 'Hide' : 'Show') + '</span></summary>' + body + '</details>';
         }
         function timer() {
-          var t = $('#tmr', el), G0 = g(); if (!t || !G0) return;
+          var G0 = g(), an = $('#abNext', el);
+          if (an && G0) { var at = G0.phase === 'open' ? G0.timerEnd : G0.autoAt, sec = at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null, nx = A.nextAction(G0);
+            an.innerHTML = sec == null ? 'waiting' : G0.phase === 'open' ? 'round closes in <b>' + sec + 's</b>' : G0.phase === 'closed' ? 'revealing in <b>' + sec + 's</b>' : (nx ? A.esc(nx[0].replace(/^⚖ /, '')).toLowerCase() : 'next') + ' in <b>' + sec + 's</b>'; }
+          var t = $('#tmr', el); if (!t || !G0) return;
           if (G0.phase === 'open' && G0.timerEnd) { var s = Math.max(0, Math.ceil((G0.timerEnd - Date.now()) / 1000)); t.hidden = false; t.textContent = s; t.classList.toggle('low', s <= 5); }
           else t.hidden = true;
         }
@@ -498,7 +569,7 @@
           var body;
           if (!G0) body = '<div class="lobby">' + A.fan('big float') + A.wm('he') + A.wm('en', 'font-size:clamp(26px,3.4vw,52px)') + '<p style="font-size:22px;opacity:.85;margin:0">' + (A.owner ? 'Start a game from the Play page and it shows up here.' : 'Waiting for the game to start…') + '</p>' + A.moshiach('m-screen') + '</div>';
           else body = phaseBody(G0);
-          root.innerHTML = head + '<div class="sbody">' + body + '</div>' + controls(G0) + '<div class="toasts" id="toasts"></div>' + (Snd.on && !Snd.ready() ? '<div class="soundhint" id="shint">Click anywhere to turn on sound</div>' : '');
+          root.innerHTML = head + '<div class="sbody">' + body + '</div>' + controls(G0) + '<div class="toasts" id="toasts"></div>' + '<div class="astrip" id="astrip" hidden><i></i></div>' + (G0 && G0.paused && G0.status === 'live' ? '<div class="pausedtag">⏸ Paused</div>' : '') + (Snd.on && !Snd.ready() ? '<div class="soundhint" id="shint">Click anywhere to turn on sound</div>' : '');
           bindControls(G0); stimer(); afterDraw(G0);
         }
         function afterDraw(G0) {
@@ -608,11 +679,12 @@
           var snd = '<button class="btn sm ghost" data-snd>' + (Snd.on ? 'Sound on' : 'Sound off') + '</button>' + (window.Music && Music.has() ? '<button class="btn sm ghost" data-mus>' + (Music.cfg().on ? 'Music on' : 'Music off') + '</button>' : '');
           if (!A.owner || !G0 || G0.status !== 'live') return '<div class="sctl">' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#' + (A.owner ? 'home' : 'scan') + '">Exit</a></div>';
           var act = A.nextAction(G0);
-          var alt = A.altAction(G0);
-          return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + (alt ? '<button class="btn sm ghost" data-alt>' + alt[0] + '</button>' : '') + '<button class="btn sm ghost" data-pick>Pick a student</button>' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
+          var alt = A.altAction(G0), au = auto(G0) && G0.phase !== 'lobby';
+          return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + (alt ? '<button class="btn sm ghost" data-alt>' + alt[0] + '</button>' : '') + (au ? '<button class="btn sm ' + (G0.paused ? 'gold' : 'ghost') + '" data-pause>' + (G0.paused ? '▶ Continue' : '⏸ Pause') + '</button>' : '') + '<button class="btn sm ghost" data-pick>Pick a student</button>' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
         }
         function bindControls(G0) {
           var a = root.querySelector('[data-act]'); if (a) a.onclick = function () { A.run(a, A.nextAction(G0)[1]); };
+          var pz = root.querySelector('[data-pause]'); if (pz) pz.onclick = function () { A.run(pz, g().paused ? H.resume : H.pause); };
           var al = root.querySelector('[data-alt]'); if (al) al.onclick = function () { var x = A.altAction(G0); if (x) A.run(al, x[1]); };
           var pk = root.querySelector('[data-pick]'); if (pk) pk.onclick = function () { A.run(pk, function () { return H.pick(); }); };
           var mu = root.querySelector('[data-mus]'); if (mu) mu.onclick = function () { mu.textContent = Music.toggle() ? 'Music on' : 'Music off'; };
@@ -623,8 +695,10 @@
         function stimer() {
           var ring = root && root.querySelector('#sring'), G0 = g(); if (!ring || !G0) return;
           var Q = G0.questions[G0.q] || {};
-          if (G0.phase === 'open' && G0.timerEnd && +Q.timer) {
-            var left = Math.max(0, G0.timerEnd - Date.now()), sec = Math.ceil(left / 1000), frac = left / (Q.timer * 1000);
+          var strip = root.querySelector('#astrip');
+          if (strip) { var on = auto(G0) && !G0.paused && G0.autoAt && (G0.phase === 'reveal' || G0.phase === 'board'), dur = stepMs(G0, G0.phase) || 1; strip.hidden = !on; if (on) strip.firstChild.style.width = (100 * Math.max(0, Math.min(1, 1 - (G0.autoAt - Date.now()) / dur))) + '%'; }
+          if (G0.phase === 'open' && G0.timerEnd) {
+            var left = Math.max(0, G0.timerEnd - Date.now()), sec = Math.ceil(left / 1000), frac = left / (G0.timerDur || (+Q.timer * 1000) || left || 1);
             ring.hidden = false; ring.querySelector('b').textContent = sec;
             ring.querySelector('.fg').setAttribute('stroke-dashoffset', String(276.5 * (1 - Math.max(0, Math.min(1, frac)))));
             ring.classList.toggle('low', sec <= 5);
@@ -680,7 +754,7 @@
           if (A.cur !== 'screen') return;
           var G0 = g();
           var mergedN = G0 && (G0.phase === 'open' || G0.phase === 'closed') ? Object.keys(A.merged()).filter(function (c) { return G0.roster && G0.roster[c]; }).length : null;
-          var key = G0 ? [G0.id, G0.phase, G0.q, G0.status, JSON.stringify(G0.totals), (G0.log || []).length, G0.timerEnd, G0.phase === 'open' || G0.phase === 'closed' ? JSON.stringify(A.merged()) : ''].join('|') : 'none';
+          var key = G0 ? [G0.id, G0.phase, G0.q, G0.status, JSON.stringify(G0.totals), (G0.log || []).length, G0.timerEnd + '/' + (G0.paused ? 'p' : '') + (A.autoOf(G0) ? 'a' : ''), G0.phase === 'open' || G0.phase === 'closed' ? JSON.stringify(A.merged()) : ''].join('|') : 'none';
           sounds(G0);
           var onlyCount = lastKey && G0 && key.split('|').slice(0, 7).join('|') === lastKey.split('|').slice(0, 7).join('|') && (G0.phase === 'open' || G0.phase === 'closed');
           if (key !== lastKey) {
@@ -710,6 +784,7 @@
       if ((e.key === 'm' || e.key === 'M') && window.Music && Music.has()) { var on = Music.toggle(); var mb = document.querySelector('[data-mus]'); if (mb) mb.textContent = on ? 'Music on' : 'Music off'; A.note(on ? 'Music on' : 'Music off'); return; }
       if (!A.owner) return;
       var G0 = g(); if (!G0 || G0.status !== 'live') return;
+      if (e.key === ' ' && auto(G0) && G0.phase !== 'lobby') { e.preventDefault(); A.run(null, G0.paused ? H.resume : H.pause); return; }   // automatic play: Space pauses / continues
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { var act = A.nextAction(G0); if (act) { e.preventDefault(); A.run(null, act[1]); } }
       if (e.key === 'p' || e.key === 'P') A.run(null, function () { return H.pick(); });
     }
