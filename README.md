@@ -1,4 +1,4 @@
-# Ufaratzta — the whole-school card game
+# GishmaCard · געשמאקארד — the whole-school card game
 
 בס״ד
 

@@ -1,13 +1,13 @@
 {
-  "name": "Ufaratzta — school card game",
-  "short_name": "Ufaratzta",
+  "name": "GishmaCard — school card game",
+  "short_name": "GishmaCard",
   "description": "Whole-school card quiz game: students hold up answer cards, teachers scan, classes compete.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1c3faa",
-  "theme_color": "#1c3faa",
+  "background_color": "#4338CA",
+  "theme_color": "#4338CA",
   "icons": [
     {
       "src": "icons/icon-192.png",

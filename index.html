@@ -1,31 +1,36 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mode="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ufaratzta — school card game</title>
-<meta name="claude:search" content="A classroom quiz game played with printed answer cards, like Plickers: students hold up a card turned to א, ב, ג or ד and teachers scan the room with a phone. Classes compete as teams on a projector leaderboard, with per-question points, streak and behaviour bonuses, Hebrew or English questions, printable cards and reports. Royal blue and gold with Hebrew lettering.">
-<meta name="theme-color" content="#1c3faa">
+<title>GishmaCard — school card game</title>
+<meta name="claude:search" content="GishmaCard (געשמאקארד), a classroom quiz game played with printed answer cards like Plickers: students hold up a card turned to א, ב, ג or ד and teachers scan the room with a phone. Classes compete as teams on a dark, animated projector screen with sounds, leaderboards, streak and behaviour bonuses, Hebrew or English questions with a choice of fonts, colour themes, printable cards and reports.">
+<meta name="theme-color" content="#4338CA">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Ufaratzta">
+<meta name="apple-mobile-web-app-title" content="GishmaCard">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700;900&family=Rubik:wght@400;500;600;700&family=Suez+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Frank+Ruhl+Libre:wght@400;700;900&family=Rubik:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="css/app.css">
+<script src="js/theme.js"></script>
 </head>
 <body>
 <header class="top">
   <div class="row">
-    <a class="brand" href="#home" aria-label="Home">
-      <span class="blocks" aria-hidden="true"><i>א</i><i>ב</i><i>ג</i></span>
-      <span><b id="brandTitle">Ufaratzta</b><small id="brandSchool">Class card game</small></span>
+    <a class="brand" href="#home" aria-label="GishmaCard home">
+      <span class="fan" aria-hidden="true"><i>ד</i><i>ג</i><i>ב</i><i>א</i></span>
+      <span class="brandnames">
+        <span class="wm heb" dir="rtl"><span>געשמא</span><span class="k">ק</span><span class="c2">ארד</span></span>
+        <span class="wm eng" dir="ltr"><span>Gishma</span><span class="k">C</span><span class="c2">ard</span></span>
+      </span>
     </a>
     <nav class="tabs" aria-label="Sections"></nav>
+    <span class="school-pill" id="schoolPill" dir="auto" hidden></span>
     <claude-people></claude-people><claude-share></claude-share>
     <span class="bsd" aria-label="B'siyata d'Shmaya">בס״ד</span>
   </div>
@@ -37,6 +42,7 @@
 <script src="js/store.js"></script>
 <script src="js/config.js"></script>
 <script src="js/cloud.js"></script>
+<script src="js/fonts.js"></script>
 <script src="js/cards.js"></script>
 <script src="js/app.js"></script>
 <script src="js/setup.js"></script>
