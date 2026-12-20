@@ -65,7 +65,9 @@
 
   /* ---------- the drop zone ---------- */
   function dropZone(box, opt) {
-    box.innerHTML = '<label class="drop" tabindex="0"><input type="file" ' + (opt.multiple ? 'multiple ' : '') + 'accept="' + opt.accept + '" hidden><span class="dicon" aria-hidden="true">⇪</span><b>' + esc(opt.title) + '</b><span class="small muted">' + esc(opt.hint) + '</span><span class="btn sm ghost">Choose file' + (opt.multiple ? 's' : '') + '</span></label>';
+    var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    var title = touch ? opt.title.replace(/^Drop (.*) here$/, 'Tap to choose $1') : opt.title;
+    box.innerHTML = '<label class="drop" tabindex="0"><input type="file" class="vh" ' + (opt.multiple ? 'multiple ' : '') + 'accept="' + opt.accept + '"><span class="dicon" aria-hidden="true">⇪</span><b>' + esc(title) + '</b><span class="small muted">' + esc(opt.hint) + '</span><span class="btn sm ghost">Choose file' + (opt.multiple ? 's' : '') + '</span></label>';
     var lab = box.querySelector('.drop'), inp = box.querySelector('input');
     function go(fs) { lab.classList.add('compact'); opt.onFiles(fs); }
     inp.onchange = function () { if (inp.files.length) go(Array.prototype.slice.call(inp.files)); inp.value = ''; };
@@ -130,15 +132,17 @@
           return o;
         }
         var cls = A.S.classes;
-        st.innerHTML = '<div class="panel tint" style="margin-top:14px"><div class="f2">' +
+        var colName = function (i) { return i >= 0 ? (heads && heads[i] ? heads[i] : 'column ' + (i + 1)) : ''; };
+        var found = [g.map.name >= 0 ? 'Name ← ' + colName(g.map.name) : 'Name ← ' + [colName(g.map.first), colName(g.map.last)].filter(Boolean).join(' + '), g.map.cls >= 0 ? 'Class ← ' + colName(g.map.cls) : '', g.map.card >= 0 ? 'Card # ← ' + colName(g.map.card) : ''].filter(Boolean);
+        st.innerHTML = '<div class="panel tint" style="margin-top:14px"><details class="cols"' + (g.header < 0 ? ' open' : '') + '><summary><span>' + found.map(function (x) { return '<span class="pill"><bdi>' + esc(x) + '</bdi></span>'; }).join(' ') + '</span><span class="btn sm ghost">Change columns</span></summary><div class="f2" style="margin-top:10px">' +
           '<div><label>Full name column</label><select id="mName">' + colOpts(g.map.name, true) + '</select></div>' +
           '<div><label>…or first name</label><select id="mFirst">' + colOpts(g.map.first, true) + '</select></div>' +
           '<div><label>…and last name</label><select id="mLast">' + colOpts(g.map.last, true) + '</select></div>' +
           '<div><label>Class column</label><select id="mClass">' + colOpts(g.map.cls, true) + '</select></div>' +
-          '<div><label>Card number column</label><select id="mCard">' + colOpts(g.map.card, true) + '</select></div></div>' +
+          '<div><label>Card number column</label><select id="mCard">' + colOpts(g.map.card, true) + '</select></div></div></details>' +
           '<div class="f2" style="margin-top:10px"><div><label>Put the students in</label><select id="mDest"><option value="__col">The class in the class column (new classes are made)</option>' + cls.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '<option value="__new">A new class…</option></select></div>' +
           '<div id="mNewWrap" hidden><label>New class name</label><input id="mNew" dir="auto" placeholder="כיתה ז׳"></div></div>' +
-          '<label class="rowx" style="color:var(--ink);margin-top:10px"><input type="checkbox" id="mSkip" checked style="width:auto;min-height:0"> Skip names that are already in that class</label></div>' +
+          '<label class="chk"><input type="checkbox" id="mSkip" checked><span>Skip names that are already in that class</span></label></div>' +
           '<div id="mPrev" style="margin-top:12px"></div><div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="mGo">Import</button></div>';
         if (g.map.cls < 0) $('#mDest', st).value = cls.length ? cls[0].id : '__new';
         function people() {
@@ -371,7 +375,7 @@
           st.innerHTML = '<div class="panel tint" style="margin-top:14px"><b>' + res.qs.length + ' questions</b>' + (nImg ? ' · ' + nImg + ' with pictures' : '') + (res.skipped ? ' · ' + res.skipped + ' line' + (res.skipped > 1 ? 's' : '') + ' skipped (not a question)' : '') + (missing.length ? '<div class="small" style="color:var(--bad)">Pictures not found: ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? '…' : '') + '</div>' : '') +
             '<div class="list" style="margin-top:10px;max-height:40vh;overflow:auto">' + res.qs.map(function (q, k) {
               var ch = A.qChoices(q);
-              return '<div class="item" style="display:block"><div class="spread"><b>' + (k + 1) + '. <bdi>' + esc(q.text) + '</bdi></b><span class="pill">' + (q.kind === 'survey' ? 'Survey' : q.kind === 'tf' ? 'True / false' : 'Multiple choice') + (q._file ? ' · picture' : '') + (q.timer ? ' · ' + q.timer + 's' : '') + '</span></div>' +
+              return '<div class="item" style="display:block"><div class="spread"><b dir="' + (q.lang === 'he' ? 'rtl' : 'ltr') + '" style="flex:1 1 220px"><bdi>' + (k + 1) + '.</bdi> ' + esc(q.text) + '</b><span class="pill">' + (q.kind === 'survey' ? 'Survey' : q.kind === 'tf' ? 'True / false' : 'Multiple choice') + (q._file ? ' · picture' : '') + (q.timer ? ' · ' + q.timer + 's' : '') + '</span></div>' +
                 '<div class="rowx small" style="margin-top:6px" dir="' + (q.lang === 'en' ? 'ltr' : 'rtl') + '">' + ch.map(function (a, j) { var ok = q.correct.indexOf(j) >= 0; return '<span class="rowx" style="gap:4px' + (ok ? ';font-weight:800;color:var(--ok)' : '') + '"><span class="L L' + j + '" style="font-size:12px">' + LET[j] + '</span><bdi>' + esc(a || '—') + '</bdi>' + (ok ? ' ✓' : '') + '</span>'; }).join('') + '</div></div>';
             }).join('') + '</div></div>' +
             '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="qGo">Add ' + res.qs.length + ' questions</button></div>';
