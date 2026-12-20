@@ -360,10 +360,18 @@
   }
   function welcome(main, msg) {
     return new Promise(function (resolve) {
-      shell(main, '<h1>The whole-school card game</h1>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') +
-        '<p>Students hold up a card turned to <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi>. Teachers scan the room with their phones, and classes compete on the big screen.</p>' +
-        '<div class="rowx"><button class="btn gold big" id="gsign">Principals: sign in with Google</button></div>' +
-        '<p class="small" style="margin-top:14px;opacity:.85">Teachers: you don’t need an account. Open the scanner link your principal sent you.</p><p class="small" id="gmsg" style="opacity:.9"></p>');
+      main.innerHTML = '<section class="hero welcome"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +
+        '<div class="bh" dir="rtl" lang="he">' + App.bruchim() + '</div><div class="bh-en">Welcome to ' + App.wm('en', 'font-size:1.15em;vertical-align:-.12em') + '</div>' +
+        '<p class="lead">A quiz game for the whole school. Every student holds up a card, teachers scan the room with a phone, and the classes compete on the big screen.</p>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') +
+        '<div class="rowx"><button class="btn gold big" id="gsign">Start — sign in with Google</button></div>' +
+        '<p class="small" style="margin-top:12px;opacity:.88">For the person running the game. Teachers who only scan don’t need an account — they open the link you send them.</p><p class="small" id="gmsg" style="opacity:.9"></p></div>' +
+        '<div aria-hidden="true" style="display:grid;place-items:center">' + App.fan('big float') + '</div>' + App.moshiach('m-hero') + '</section>' +
+        '<div class="howsteps">' + [
+          ['🃏', 'Print the cards', 'Each student gets a card with their name. Each side is a different answer: א ב ג ד.'],
+          ['✋', 'Hold up your answer', 'Turn the card so your answer is on top — and hold it up high.'],
+          ['📱', 'Scan the room', 'A teacher sweeps the room with a phone. Every card is read in a second.'],
+          ['🏆', 'Classes win points', 'Points go to each class on the big screen. Achdus counts!']
+        ].map(function (x, i) { return '<div class="hstep"><span class="hn">' + (i + 1) + '</span><span class="he">' + x[0] + '</span><b>' + x[1] + '</b><span class="small muted">' + x[2] + '</span></div>'; }).join('') + '</div>';
       $('#gsign').onclick = async function () {
         var b = this; b.disabled = true; $('#gmsg').textContent = '';
         try { var u = await Cloud.signInGoogle(); if (u) resolve(); }
@@ -372,6 +380,19 @@
       };
     });
   }
+  App._welcomeTest = function () { welcome(document.querySelector('main')); };
+  /* ברוכים הבאים, letter by letter */
+  App.bruchim = function () { return 'ברוכים הבאים'.split('').map(function (ch, i) { return ch === ' ' ? '<span class="sp"> </span>' : '<span style="animation-delay:' + (0.15 + i * 0.07).toFixed(2) + 's">' + ch + '</span>'; }).join(''); };
+  App.moshiach = function (where) { return '<div class="moshiach ' + (where || '') + '"><span class="crown" aria-hidden="true">👑</span><span dir="rtl" lang="he">לקבלת פני משיח צדקנו</span><span class="dotsep">·</span><span>The world is ready for Moshiach</span></div>'; };
+  // a short "ברוכים הבאים" the first time the site opens in a visit
+  (function splash() {
+    try { if (sessionStorage.getItem('gc-welcomed')) return; sessionStorage.setItem('gc-welcomed', '1'); } catch (e) { return; }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var d = document.createElement('div'); d.className = 'splash'; d.setAttribute('aria-hidden', 'true');
+    d.innerHTML = '<span class="hshapes"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div class="sp-in">' + App.mark('sp-mark') + '<div class="bh" dir="rtl" lang="he">' + App.bruchim() + '</div><div class="bh-en">Welcome to GishmaCard</div>' + App.moshiach() + '</div>';
+    function go() { if (!d.parentNode) return; d.classList.add('out'); setTimeout(function () { d.remove(); }, 600); }
+    d.onclick = go; document.body.appendChild(d); setTimeout(go, 2600);
+  })();
   function createSchoolForm(main) {
     return new Promise(function (resolve) {
       shell(main, '<h1>Set up your school</h1><p>This makes your school’s own space. You’ll be its principal account: the only one that can run games.</p>' +

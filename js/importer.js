@@ -48,6 +48,16 @@
     else if (TXT.test(f.name)) out.texts.push(f);
     else out.other.push(f);
   }
+  var TB = /^\s*(tie ?-?break(er)?s?( questions)?|שאלות שוויון|שוויון|שאלות הכרעה|הכרעה)\b/i, HOWTO = /(instruction|how to|read me|הוראות|הסבר)/i;
+  async function readSheets(f) {
+    var XLSX = await lib('XLSX'), wb = XLSX.read(await f.arrayBuffer(), { type: 'array', codepage: 65001 }), out = [];
+    wb.SheetNames.forEach(function (n) {
+      if (HOWTO.test(n)) return;
+      var rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }).map(function (r) { return r.map(norm); }).filter(function (r) { return r.some(Boolean); });
+      if (rows.length) out.push({ name: n, rows: rows, tb: TB.test(n) || /(tie ?break|שוויון|הכרעה)/i.test(n) });
+    });
+    return out;
+  }
   async function readRows(f) {
     var XLSX = await lib('XLSX'), buf = await f.arrayBuffer();
     var wb = XLSX.read(buf, { type: 'array', codepage: 65001 });
@@ -222,7 +232,8 @@
     correct = correct.filter(function (i) { return i < answers.length; });
     var q = { id: A.newId(), kind: 'mc', lang: lang, text: norm(text), choices: [0, 1, 2, 3].map(function (i) { return answers[i] || ''; }), n: Math.max(2, answers.length), correct: correct, points: s.defPoints, mode: s.defMode, thr: 80, penalty: 0, double: false, timer: 0 };
     if (answers.length === 2 && TRUE.test(answers[0]) && FALSE.test(answers[1])) { q.kind = 'tf'; q.correct = correct.length ? [correct[0]] : [0]; }
-    if (!correct.length) { q.kind = 'survey'; q.mode = 'none'; q.correct = []; }
+    if (!answers.some(Boolean)) { q.n = 4; q.correct = []; q._todo = true; }   // no answers in the file: fill them in later
+    else if (!correct.length) { q.kind = 'survey'; q.mode = 'none'; q.correct = []; }
     if (extra) {
       if (extra.points >= 0 && !isNaN(extra.points)) q.points = extra.points;
       if (extra.timer > 0) q.timer = Math.min(600, extra.timer);
@@ -234,7 +245,7 @@
   function fromRows(rows) {
     var hi = -1, m;
     for (var r = 0; r < Math.min(rows.length, 15); r++) {
-      m = { q: -1, a: [], ok: -1, time: -1, pts: -1, img: -1, mode: -1 };
+      m = { q: -1, a: [], ok: -1, time: -1, pts: -1, img: -1, mode: -1, tb: -1 };
       if (rows[r].some(function (c) { return H_Q.test(c) && c.length < 80; })) {
         rows[r].forEach(function (c, i) {
           if (c.length >= 80) return;
@@ -246,11 +257,12 @@
           else if (H_PTS.test(c) && m.pts < 0) m.pts = i;
           else if (H_IMG.test(c) && m.img < 0) m.img = i;
           else if (H_MODE.test(c) && m.mode < 0) m.mode = i;
+          else if (/(tie ?break|שוויון|הכרעה)/i.test(c) && m.tb < 0) m.tb = i;
         });
         if (m.q >= 0 && m.a.length >= 2) { hi = r; break; }
       }
     }
-    if (hi < 0) { m = { q: 0, a: [1, 2, 3, 4], ok: 5, time: -1, pts: -1, img: -1, mode: -1 }; }  // no header: question, 4 answers, correct
+    if (hi < 0) { m = { q: 0, a: [1, 2, 3, 4], ok: 5, time: -1, pts: -1, img: -1, mode: -1, tb: -1 }; }  // no header: question, 4 answers, correct
     var qs = [], skipped = 0, num = 0;
     rows.slice(hi + 1).forEach(function (r) {
       var text = r[m.q]; if (!text) { if (r.some(Boolean)) skipped++; return; }
@@ -259,6 +271,7 @@
       var modeRaw = m.mode >= 0 ? norm(r[m.mode]).toLowerCase() : '', mode = /each|per/.test(modeRaw) ? 'each' : /all|nothing/.test(modeRaw) ? 'all' : /none|no points|survey/.test(modeRaw) ? 'none' : /percent|%/.test(modeRaw) ? 'percent' : '';
       qs.push(makeQ(text, answers, correct, { timer: m.time >= 0 ? parseInt(r[m.time], 10) : 0, points: m.pts >= 0 && r[m.pts] !== '' ? parseInt(r[m.pts], 10) : NaN, mode: mode, img: m.img >= 0 && !/^https?:/i.test(r[m.img]) ? base(r[m.img]) : '', num: num }));
       qs[qs.length - 1]._num = num;
+      if (m.tb >= 0 && /^(y|yes|x|1|true|✓|✔|כן|v)$/i.test(norm(r[m.tb]))) qs[qs.length - 1]._tb = true;
     });
     return { qs: qs, skipped: skipped };
   }
@@ -272,23 +285,26 @@
     var nested = lines.some(function (L) { return L.li > 0; });
     var prevLi = false;
     function end() { if (cur && cur.lines.length) blocks.push(cur); cur = null; }
+    var tbMode = false;
     lines.forEach(function (L) {
       var t = String(L.t || '').replace(/\u00a0/g, ' ').trim();
       if (!t) { end(); prevLi = false; return; }
+      if (/^\s*(#|\/\/)/.test(t)) return;   // a note line, not part of the quiz
+      if (TB.test(t) && t.length < 40 && !/[?？]\s*$/.test(t)) { end(); tbMode = true; return; }
       if (L.h) { end(); title = title || t; return; }
       var k = t.match(KEY);
       if (k && cur) { cur.key = k[4]; return; }
       var isLi = L.li != null, looksQ = nested ? L.li === 0 : ((Q_NUM.test(t) && !A_MARK.test(t)) || /[?？]\s*$/.test(t) || (isLi && !prevLi));
       prevLi = isLi;
       if (cur && looksQ && cur.lines.length < 3 && !cur.lines.some(function (x) { return x.q; })) { skipped++; cur = null; }   // a stray instruction line
-      if (cur && (cur.lines.length >= 5 || (cur.lines.length >= 3 && looksQ))) end();
-      if (!cur) cur = { lines: [] };
+      if (cur && (cur.lines.length >= 5 || (cur.lines.length >= 3 && looksQ) || (looksQ && cur.lines[cur.lines.length - 1].q && cur.lines[0].q))) end();
+      if (!cur) cur = { lines: [], tb: tbMode };
       cur.lines.push({ t: t, em: !!L.em, q: looksQ });
     });
     end();
     var qs = [];
     blocks.forEach(function (b) {
-      if (b.lines.length < 3) { skipped++; return; }
+      if (b.lines.length < 3 && !b.lines[0].q && !Q_NUM.test(b.lines[0].t) && !/[?？]\s*$/.test(b.lines[0].t)) { skipped++; return; }
       var text = b.lines[0].t.replace(/^\s*(\d{1,3}|[א-ת]{1,2}["״']?)\s*[.)]\s*/, '').replace(/^\s*(Q|שאלה)\s*\d*\s*[:.)-]\s*/i, '');
       var answers = [], correct = [], em = [];
       b.lines.slice(1, 5).forEach(function (a, i) {
@@ -298,7 +314,8 @@
       });
       if (!correct.length && b.key) correct = correctFrom(b.key, answers);
       if (!correct.length && em.length && em.length < answers.length) correct = em;
-      qs.push(makeQ(text, answers, correct));
+      var q = makeQ(text, answers, correct); if (b.tb) q._tb = true;
+      qs.push(q);
     });
     return { qs: qs, skipped: skipped, title: title };
   }
@@ -328,38 +345,88 @@
   }
 
   /* opens the import window; onDone(questions, suggestedTitle) */
-  A.importQuestions = function (onDone) {
-    A.modal('<div class="spread"><h2 style="margin:0">Import questions</h2><button class="x" data-close aria-label="Close">✕</button></div>' +
-      '<p class="small muted">Drop an Excel or CSV file (Kahoot’s spreadsheet template works too), a Word document, or a ZIP with the spreadsheet and its pictures. You can also drop the spreadsheet together with the picture files.</p>' +
+  /* ---------- templates: an Excel workbook (questions, tiebreak, how-to) and a Word document ---------- */
+  async function xlsxTemplate() {
+    var XLSX = await lib('XLSX'), wb = XLSX.utils.book_new();
+    var head = ['Question · שאלה', 'Answer 1 · א', 'Answer 2 · ב', 'Answer 3 · ג', 'Answer 4 · ד', 'Correct · נכונה (1-4 / א-ד)', 'Points · נקודות', 'Timer (sec) · זמן', 'Picture file · תמונה'];
+    var cols = [{ wch: 46 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 22 }];
+    var q = XLSX.utils.aoa_to_sheet([head,
+      ['כמה ימים נמשך חג החנוכה?', '6', '7', '8', '9', 'ג', 100, 20, 'menorah.jpg'],
+      ['How many books are in the Chumash?', '4', '5', '6', '10', 'ב', 100, '', ''],
+      ['ראש השנה חל בחודש תשרי', 'נכון', 'לא נכון', '', '', 'א', 100, '', ''],
+      ['Which two are Yamim Tovim in Tishrei? (two right answers)', 'Sukkos', 'Pesach', 'Rosh Hashanah', 'Shavuos', 'א,ג', 100, '', ''],
+      ['Which Yom Tov do you love most? (survey — leave Correct empty)', 'Pesach', 'Sukkos', 'Purim', 'Chanukah', '', '', '', ''],
+      ['מי היה המלך הראשון? (no answers yet — fill them in later)', '', '', '', '', '', '', '', '']]);
+    q['!cols'] = cols;
+    var t = XLSX.utils.aoa_to_sheet([head, ['כמה שבטים היו?', '10', '12', '13', '7', 'ב', '', 20, ''], ['How many days of Sukkos (in Eretz Yisroel)?', '6', '7', '8', '9', 'ב', '', 20, ''], ['מי בנה את המשכן?', 'בצלאל', 'משה', 'אהרן', 'יהושע', 'א', '', 20, '']]);
+    t['!cols'] = cols;
+    var how = XLSX.utils.aoa_to_sheet([['How to fill this in · הוראות'], [''],
+      ['• One question per row on the “Questions” sheet. Hebrew or English.'], ['• Answer 1–4 are א ב ג ד. Two answers are enough; “נכון / לא נכון” makes a true/false question.'],
+      ['• Correct: 1–4, א–ד, A–D, or the answer itself. Several are fine, like “א,ג”. Leave it empty for a survey.'],
+      ['• Points and Timer are optional. Leave Answers empty if you want to fill them in later in GishmaCard.'],
+      ['• Pictures: type the picture’s file name, then put the pictures and this file together in a ZIP (or drop them all at once).'],
+      ['• Tiebreak sheet: 3–5 questions used only if classes are tied at the end.']]);
+    how['!cols'] = [{ wch: 110 }];
+    XLSX.utils.book_append_sheet(wb, q, 'Questions'); XLSX.utils.book_append_sheet(wb, t, 'Tiebreak'); XLSX.utils.book_append_sheet(wb, how, 'Instructions');
+    await A.downloadFile('GishmaCard quiz template.xlsx', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]));
+  }
+  function xesc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  async function docxTemplate() {
+    var JSZip = await lib('JSZip'), z = new JSZip();
+    function para(t, o) {
+      o = o || {}; var rtl = HEB_RE.test(t);
+      return '<w:p><w:pPr>' + (o.h ? '<w:spacing w:before="240" w:after="80"/>' : '<w:spacing w:after="40"/>') + (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') + '</w:pPr><w:r><w:rPr>' + (o.b || o.h ? '<w:b/><w:bCs/>' : '') + (o.c ? '<w:color w:val="' + o.c + '"/>' : '') +
+        '<w:sz w:val="' + (o.h ? 32 : o.s || 24) + '"/><w:szCs w:val="' + (o.h ? 32 : o.s || 24) + '"/>' + (rtl ? '<w:rtl/>' : '') + '</w:rPr><w:t xml:space="preserve">' + xesc(t) + '</w:t></w:r></w:p>';
+    }
+    var body = [para('# GishmaCard quiz · שאלון', { h: 1 }),
+      para('# Write each question on its own line, the answers on the lines under it, and put * before the right answer (or make it bold). Leave an empty line between questions. Lines that start with # are notes and are skipped.', { s: 20, c: '666666' }),
+      para('# כתבו כל שאלה בשורה נפרדת, את התשובות בשורות שמתחתיה, וסמנו את התשובה הנכונה ב-* (או בהדגשה). השאירו שורה ריקה בין שאלה לשאלה. שורה שמתחילה ב-# היא הערה.', { s: 20, c: '666666' }), para(''),
+      para('1. כמה ימים נמשך חג החנוכה?', { b: 1 }), para('א. 6'), para('ב. 7'), para('*ג. 8'), para('ד. 9'), para(''),
+      para('2. How many books are in the Chumash?', { b: 1 }), para('a) 4'), para('*b) 5'), para('c) 6'), para('d) 10'), para(''),
+      para('3. ראש השנה חל בחודש תשרי', { b: 1 }), para('*נכון'), para('לא נכון'), para(''),
+      para('4. מי היה המלך הראשון?  (no answers yet — fill them in later in GishmaCard)', { b: 1 }), para(''),
+      para('Tiebreak questions', { h: 1 }), para('# 3–5 questions, used only if classes are tied at the end · שאלות שוויון', { s: 20, c: '666666' }),
+      para('1. כמה שבטים היו?', { b: 1 }), para('א. 10'), para('*ב. 12'), para('ג. 13'), para(''),
+      para('2. Who built the Mishkan?', { b: 1 }), para('*a) Betzalel'), para('b) Moshe'), para('c) Aharon')].join('');
+    z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    z.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1200" w:right="1200" w:bottom="1200" w:left="1200" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>');
+    await A.downloadFile('GishmaCard quiz template.docx', await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  }
+  var HEB_RE = /[\u0590-\u05FF]/;
+  // a little picture of what the file should look like
+  function guideHtml() {
+    var L = function (j) { return A.Lb(j, ' style="font-size:11px"'); };
+    return '<div class="guide"><div class="gcol"><b>Excel / Google Sheets / CSV</b><div class="gsheet"><table><tr><th>Question</th><th>' + L(0) + '</th><th>' + L(1) + '</th><th>' + L(2) + '</th><th>' + L(3) + '</th><th>Correct</th><th class="gx">Points</th><th class="gx">Timer</th><th class="gx">Picture</th></tr>' +
+      '<tr><td dir="rtl">כמה ימים חנוכה?</td><td>6</td><td>7</td><td>8</td><td>9</td><td class="ok">ג</td><td class="gx">100</td><td class="gx">20</td><td class="gx">menorah.jpg</td></tr>' +
+      '<tr><td>Books in Chumash?</td><td>4</td><td>5</td><td>6</td><td>10</td><td class="ok">2</td><td class="gx"></td><td class="gx"></td><td class="gx"></td></tr></table></div>' +
+      '<p class="small muted">Grey columns are optional. A sheet called <b>Tiebreak</b> holds the tiebreak questions.</p></div>' +
+      '<div class="gcol"><b>Word or text</b><div class="gdoc"><div dir="rtl"><b>1. כמה ימים נמשך חג החנוכה?</b><br>א. 6<br>ב. 7<br><span class="ok">*ג. 8</span><br>ד. 9</div><div class="small muted" style="margin:6px 0 2px">— empty line —</div><div><b>2. How many books in the Chumash?</b><br>a) 4<br><span class="ok">*b) 5</span><br>…</div></div>' +
+      '<p class="small muted">* or <b>bold</b> marks the right answer. A heading “Tiebreak” starts the tiebreak questions.</p></div></div>' +
+      '<p class="small muted" style="margin:8px 0 0">No answers yet? Just drop a list of questions — they come in empty and you fill in the answers here.</p>';
+  }
+
+  /* opens the import window; onDone(questions, suggestedTitle) — tiebreak questions carry _tb */
+  A.importQuestions = function (onDone, mode) {
+    A.modal('<div class="spread"><h2 style="margin:0">' + (mode === 'tb' ? 'Import tiebreak questions' : 'Import a quiz') + '</h2><button class="x" data-close aria-label="Close">✕</button></div>' +
+      '<p class="small muted">Drop an Excel, Google Sheets or CSV file (Kahoot’s template works too), a Word document, or a ZIP with the file and its pictures. You can also drop the file together with the picture files.</p>' +
       '<div id="qdrop"></div><div id="qstep"></div>' +
-      '<div class="rowx" style="margin-top:12px"><button class="btn sm ghost" id="qtpl">Download the question template</button><button class="btn sm ghost" id="qhow">How should the file look?</button></div><div id="qhowbox" hidden class="small muted" style="margin-top:8px"></div>', function (box, close) {
+      '<details class="guidebox"' + (mode === 'tb' ? '' : ' open') + '><summary><b>How should the file look?</b> <span class="small muted">— or start from a template</span></summary>' + guideHtml() +
+      '<div class="rowx" style="margin-top:10px"><button class="btn sm" id="qtpl">⬇ Excel template</button><button class="btn sm ghost" id="qtplw">⬇ Word template</button></div></details>', function (box, close) {
       box.classList.add('wide');
-      dropZone($('#qdrop', box), { multiple: true, accept: '.xlsx,.xls,.csv,.tsv,.ods,.docx,.txt,.zip,image/*', title: 'Drop your quiz file here', hint: 'Excel, CSV, Word, text or ZIP — pictures too', onFiles: load });
-      $('#qhow', box).onclick = function () {
-        var h = $('#qhowbox', box); h.hidden = !h.hidden;
-        h.innerHTML = '<b>Spreadsheet:</b> one question per row, with columns <i>Question</i>, <i>Answer 1–4</i> (or א ב ג ד), <i>Correct</i> (1–4, א–ד, A–D, or the answer itself; several allowed, like “1,3”), and optional <i>Points</i>, <i>Timer</i> and <i>Picture</i> (the picture’s file name). Hebrew column names work too. Leave <i>Correct</i> empty for a survey.<br><b>Word or text:</b> the question on one line, the answers on the next lines, a * before the right answer, and a blank line between questions. Numbered lists like “1.” and “א.” are fine.<br><b>Pictures:</b> put them in a ZIP with the spreadsheet, or drop them together. Name them in the Picture column, or call them 1.jpg, 2.jpg… to match the question numbers.';
-      };
-      $('#qtpl', box).onclick = async function () {
-        try {
-          var XLSX = await lib('XLSX'), wb = XLSX.utils.book_new();
-          var ws = XLSX.utils.aoa_to_sheet([
-            ['Question · שאלה', 'Answer 1 · א', 'Answer 2 · ב', 'Answer 3 · ג', 'Answer 4 · ד', 'Correct · נכונה (1-4 / א-ד)', 'Points · נקודות', 'Timer (sec) · זמן', 'Picture file · תמונה'],
-            ['כמה ימים נמשך חג החנוכה?', '6', '7', '8', '9', 'ג', 100, 20, 'menorah.jpg'],
-            ['How many books are in the Chumash?', '4', '5', '6', '10', '2', 10, '', ''],
-            ['ראש השנה חל בחודש תשרי', 'נכון', 'לא נכון', '', '', 'א', 100, '', ''],
-            ['Which Yom Tov do you love most? (survey — no correct answer)', 'Pesach', 'Sukkos', 'Purim', 'Chanukah', '', '', '', '']
-          ]);
-          ws['!cols'] = [{ wch: 44 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 22 }, { wch: 12 }, { wch: 14 }, { wch: 20 }];
-          XLSX.utils.book_append_sheet(wb, ws, 'Questions');
-          await A.downloadFile('GishmaCard question template.xlsx', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]));
-        } catch (e) { A.note(e.message || 'Could not make the template'); }
-      };
+      dropZone($('#qdrop', box), { multiple: true, accept: '.xlsx,.xls,.csv,.tsv,.ods,.docx,.txt,.zip,image/*', title: 'Drop your quiz file here', hint: 'Excel, CSV, Word, text or ZIP — pictures too', onFiles: function (f) { var g = $('.guidebox', box); if (g) g.open = false; load(f); } });
+      $('#qtpl', box).onclick = function () { xlsxTemplate().catch(function (e) { A.note(e.message || 'Could not make the template'); }); };
+      $('#qtplw', box).onclick = function () { docxTemplate().catch(function (e) { A.note(e.message || 'Could not make the template'); }); };
       var parsed = null;
       async function load(files) {
         var st = $('#qstep', box); st.innerHTML = '<p class="muted">Reading…</p>';
         try {
           var c = await collect(files), res = { qs: [], skipped: 0 }, title = c.zipName || '';
-          for (var i = 0; i < c.sheets.length; i++) { var r = fromRows(await readRows(c.sheets[i])); res.qs = res.qs.concat(r.qs); res.skipped += r.skipped; title = title || c.sheets[i].name; }
+          for (var i = 0; i < c.sheets.length; i++) {
+            var shs = await readSheets(c.sheets[i]);
+            shs.forEach(function (sh) { var r = fromRows(sh.rows); if (sh.tb) r.qs.forEach(function (q) { q._tb = true; }); res.qs = res.qs.concat(r.qs); res.skipped += r.skipped; });
+            title = title || c.sheets[i].name;
+          }
           var tf = c.docs.concat(c.texts);
           for (var j = 0; j < tf.length; j++) { var r2 = fromText(DOC.test(tf[j].name) ? await docxLines(tf[j]) : await readText(tf[j])); res.qs = res.qs.concat(r2.qs); res.skipped += r2.skipped; title = title || (r2.title ? r2.title + '.' : '') || tf[j].name; }
           // pictures: by name, or 1.jpg / q1.png by question number
@@ -372,10 +439,12 @@
           });
           if (!res.qs.length) { st.innerHTML = '<p class="muted">No questions found in that file. Open “How should the file look?” below for the format.</p>'; return; }
           parsed = res; parsed.title = (title || 'Imported quiz').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
-          st.innerHTML = '<div class="panel tint" style="margin-top:14px"><b>' + res.qs.length + ' questions</b>' + (nImg ? ' · ' + nImg + ' with pictures' : '') + (res.skipped ? ' · ' + res.skipped + ' line' + (res.skipped > 1 ? 's' : '') + ' skipped (not a question)' : '') + (missing.length ? '<div class="small" style="color:var(--bad)">Pictures not found: ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? '…' : '') + '</div>' : '') +
+          if (mode === 'tb') res.qs.forEach(function (q) { q._tb = true; });
+          var nTb = res.qs.filter(function (q) { return q._tb; }).length, nTodo = res.qs.filter(function (q) { return q._todo; }).length;
+          st.innerHTML = '<div class="panel tint" style="margin-top:14px"><b>' + (res.qs.length - nTb) + ' questions</b>' + (nTb ? ' · <b>' + nTb + ' tiebreak</b>' : '') + (nImg ? ' · ' + nImg + ' with pictures' : '') + (res.skipped ? ' · ' + res.skipped + ' line' + (res.skipped > 1 ? 's' : '') + ' skipped (not a question)' : '') + (nTodo ? '<div class="small" style="color:#B45309;margin-top:4px">✎ ' + nTodo + ' question' + (nTodo > 1 ? 's have' : ' has') + ' no answers yet — you can fill them in after importing.</div>' : '') + (missing.length ? '<div class="small" style="color:var(--bad)">Pictures not found: ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? '…' : '') + '</div>' : '') +
             '<div class="list" style="margin-top:10px;max-height:40vh;overflow:auto">' + res.qs.map(function (q, k) {
               var ch = A.qChoices(q);
-              return '<div class="item" style="display:block"><div class="spread"><b dir="' + (q.lang === 'he' ? 'rtl' : 'ltr') + '" style="flex:1 1 220px"><bdi>' + (k + 1) + '.</bdi> ' + esc(q.text) + '</b><span class="pill">' + (q.kind === 'survey' ? 'Survey' : q.kind === 'tf' ? 'True / false' : 'Multiple choice') + (q._file ? ' · picture' : '') + (q.timer ? ' · ' + q.timer + 's' : '') + '</span></div>' +
+              return '<div class="item" style="display:block"><div class="spread"><b dir="' + (q.lang === 'he' ? 'rtl' : 'ltr') + '" style="flex:1 1 220px"><bdi>' + (k + 1) + '.</bdi> ' + esc(q.text) + '</b>' + (q._tb ? '<span class="pill tbpill">⚖ Tiebreak</span>' : '') + (q._todo ? '<span class="pill todopill">✎ needs answers</span>' : '') + '<span class="pill">' + (q._todo ? 'Multiple choice' : q.kind === 'survey' ? 'Survey' : q.kind === 'tf' ? 'True / false' : 'Multiple choice') + (q._file ? ' · picture' : '') + (q.timer ? ' · ' + q.timer + 's' : '') + '</span></div>' +
                 '<div class="rowx small" style="margin-top:6px" dir="' + (q.lang === 'en' ? 'ltr' : 'rtl') + '">' + ch.map(function (a, j) { var ok = q.correct.indexOf(j) >= 0; return '<span class="rowx" style="gap:4px' + (ok ? ';font-weight:800;color:var(--ok)' : '') + '">' + A.Lb(j, ' style="font-size:12px"') + '<bdi>' + esc(a || '—') + '</bdi>' + (ok ? ' ✓' : '') + '</span>'; }).join('') + '</div></div>';
             }).join('') + '</div></div>' +
             '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="qGo">Add ' + res.qs.length + ' questions</button></div>';
@@ -384,7 +453,7 @@
             for (var k = 0; k < parsed.qs.length; k++) {
               var q = parsed.qs[k];
               if (q._file) { try { q.img = await A.saveImage(q._file); } catch (e) { console.warn(e); } }
-              delete q._file; delete q._img; delete q._num;
+              delete q._file; delete q._img; delete q._num; delete q._todo;
             }
             close(); onDone(parsed.qs, parsed.title);
           };
@@ -393,5 +462,7 @@
     });
   };
   A.dropZone = dropZone;
+  // imported questions -> { main: [...], tb: [...] } (tiebreak ones were marked while reading)
+  A.splitTb = function (qs) { var o = { main: [], tb: [] }; qs.forEach(function (q) { var t = q._tb; delete q._tb; (t ? o.tb : o.main).push(q); }); return o; };
   A._import = { fromRows: fromRows, fromText: fromText, correctFrom: correctFrom };
 })();

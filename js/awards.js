@@ -17,7 +17,7 @@
     var rq = (R && R.q) || {}, roster = G0.roster || {};
     return Object.keys(roster).map(function (card) {
       var pts = 0, ok = 0, ans = 0;
-      Object.keys(rq).forEach(function (k) { var q = rq[k], Q = G0.questions[k] || {}; if (q.stud && card in q.stud) pts += q.stud[card]; if (q.resp && card in q.resp) { ans++; if (Q.kind !== 'survey' && (Q.correct || []).indexOf(q.resp[card]) >= 0) ok++; } });
+      Object.keys(rq).forEach(function (k) { var q = rq[k], Q = G0.questions[k] || {}; if (Q.tb) return; if (q.stud && card in q.stud) pts += q.stud[card]; if (q.resp && card in q.resp) { ans++; if (Q.kind !== 'survey' && (Q.correct || []).indexOf(q.resp[card]) >= 0) ok++; } });
       return { card: +card, name: roster[card][0], cid: roster[card][1], pts: pts, ok: ok, ans: ans };
     });
   }
@@ -160,7 +160,7 @@
     ctx.fillText(he ? 'תשובה נכונה' : 'Right answer', x0 + numW + 10, top + rh * 1.65); ctx.textAlign = 'center';
     p.qc.forEach(function (qi, k) {
       var Q = G0.questions[qi] || {}, x = qx + qW * k + qW / 2;
-      ctx.fillStyle = '#555'; ctx.font = '700 26px "Rubik", sans-serif'; ctx.fillText('Q' + (qi + 1), x, top + rh * 0.65);
+      ctx.fillStyle = '#555'; ctx.font = '700 26px "Rubik", sans-serif'; ctx.fillText(Q.tb ? 'TB' : 'Q' + (qi + 1), x, top + rh * 0.65);
       var key = Q.kind === 'survey' ? '—' : (Q.correct || []).map(function (j) { return LET[j]; }).join(' ');
       ctx.fillStyle = '#059669'; ctx.font = '900 30px "Frank Ruhl Libre", serif'; ctx.fillText(key || '—', x, top + rh * 1.65);
     });
@@ -180,7 +180,7 @@
         ctx.fillStyle = sv ? '#555' : ok ? '#047857' : '#BE123C'; ctx.font = '900 30px "Frank Ruhl Libre", serif'; ctx.fillText(LET[a], x + qW / 2, y + rh * 0.68);
       });
       ctx.fillStyle = '#14183A'; ctx.font = '700 30px "Rubik", sans-serif';
-      ctx.fillText(s.ok + '/' + p.qc.filter(function (qi) { var Q = G0.questions[qi] || {}; return Q.kind !== 'survey' && (Q.correct || []).length; }).length, tx + tailW * 0.27, y + rh * 0.68);
+      ctx.fillText(s.ok + '/' + p.qc.filter(function (qi) { var Q = G0.questions[qi] || {}; return !Q.tb && Q.kind !== 'survey' && (Q.correct || []).length; }).length, tx + tailW * 0.27, y + rh * 0.68);
       ctx.fillText(String(s.pts), tx + tailW * 0.75, y + rh * 0.68);
       ctx.strokeStyle = '#E6E8F0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0, y + rh); ctx.lineTo(x1, y + rh); ctx.stroke();
       y += rh;

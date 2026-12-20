@@ -4,7 +4,24 @@
   var A = window.App, $ = A.$, $$ = A.$$, esc = A.esc, LET = A.LET;
   function offAll(list) { list.forEach(function (u) { u(); }); list.length = 0; }
   function cls(g, id) { return (g.classes || []).find(function (c) { return c.id === id; }) || { name: '?', color: '#888' }; }
-  function ranked(g, totals) { return (g.classes || []).slice().sort(function (a, b) { return ((totals || g.totals)[b.id] || 0) - ((totals || g.totals)[a.id] || 0); }); }
+  function ranked(g, totals, tbw) {
+    var T = totals || g.totals || {}, W = tbw || g.tbw || {};
+    return (g.classes || []).slice().sort(function (a, b) { return ((T[b.id] || 0) - (T[a.id] || 0)) || ((W[b.id] || 0) - (W[a.id] || 0)); });
+  }
+  // the highest tie among the places that matter (top 3, or every place with a prize)
+  function tieGroup(G0) {
+    var r = ranked(G0), W = G0.tbw || {}, N = Math.min(r.length, Math.max(3, (G0.prizes || []).filter(Boolean).length));
+    var key = function (c) { return (G0.totals[c.id] || 0) + ':' + (W[c.id] || 0); };
+    for (var i = 0; i < N; i++) { var grp = r.filter(function (c) { return key(c) === key(r[i]); }); if (grp.length > 1) return { place: i + 1, ids: grp.map(function (c) { return c.id; }) }; }
+    return null;
+  }
+  function needTb(G0) { return (G0.tiebreak || []).length > (G0.tbUsed || 0) && !!tieGroup(G0); }
+  A.tieGroup = tieGroup;
+  function nMain(G0) { return G0.questions.filter(function (q) { return !q.tb; }).length; }
+  function tbClassNames(G0, Q) { return (Q.tbClasses || []).map(function (id) { return cls(G0, id).name; }); }
+  var PLACE = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
+  function inTb(Q) { return function (c) { return !Q.tb || (Q.tbClasses || []).indexOf(c.id) >= 0; }; }
+  A.qCount = function (G0) { var Q = G0.questions[G0.q] || {}; return Q.tb ? '⚖ Tiebreak' : (G0.q + 1) + ' / ' + nMain(G0); };
   A.ranked = ranked;
 
   /* ================= HOST LOGIC ================= */
@@ -26,6 +43,7 @@
       questions: A.clone(quiz.questions || []).filter(function (q) { return q.text || A.qChoices(q).some(Boolean); }),
       classes: chosen.map(function (c) { return { id: c.id, name: c.name, color: c.color, n: (c.students || []).length, rebbe: c.rebbe || '' }; }),
       prizes: (opts.prizes || []).slice(),
+      tiebreak: A.clone(quiz.tiebreak || []).filter(function (q) { return q.text && (q.correct || []).length && q.kind !== 'survey'; }), tbUsed: 0, tbw: {},
       roster: roster, totals: totals, log: [], last: null,
       fonts: { he: quiz.fontHe || s.fontHe, en: quiz.fontEn || s.fontEn },
       cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, anon: opts.anon != null ? !!opts.anon : s.anon !== false, showNames: opts.anon != null ? !opts.anon : s.anon === false, showTop: s.showTop !== false, boardEvery: opts.boardEvery != null ? +opts.boardEvery : (s.boardEvery != null ? +s.boardEvery : 1) }
@@ -48,15 +66,22 @@
     var totals = A.clone(game.totals || {}), log = (game.log || []).slice(), now = Date.now();
     game.classes.forEach(function (c) { var p = res.per[c.id]; totals[c.id] = (totals[c.id] || 0) + p.pts + p.bonus; });
     res.bonuses.forEach(function (b) { log.push({ id: A.newId(), t: now, c: b.c, pts: b.pts, why: b.why, kind: 'bonus', q: qi }); });
-    var before = ranked(game).map(function (c) { return c.id; }), after = ranked(game, totals).map(function (c) { return c.id; }), up = null, upBy = 0;
+    var tbw = A.clone(game.tbw || {}); (res.tbWin || []).forEach(function (id) { tbw[id] = (tbw[id] || 0) + 1; });
+    var before = ranked(game).map(function (c) { return c.id; }), after = ranked(game, totals, tbw).map(function (c) { return c.id; }), up = null, upBy = 0;
     after.forEach(function (id, i) { var d = before.indexOf(id) - i; if (d > upBy) { upBy = d; up = id; } });
     var scored = Object.assign({}, game.scored || {}); scored[qi] = true;
     var rq = {}; rq[qi] = { resp: res.resp, per: res.per, stud: res.stud, counts: res.counts };
     await A.save('results/' + gid(), { q: rq, streak: res.streak }, 'update');
-    await upd({ phase: 'reveal', totals: totals, log: log, scored: scored, last: { q: qi, per: res.per, counts: res.counts, bonuses: res.bonuses, up: up, upBy: upBy } });
+    await upd({ phase: 'reveal', totals: totals, tbw: tbw, log: log, scored: scored, last: { q: qi, per: res.per, counts: res.counts, bonuses: res.bonuses, up: up, upBy: upBy, tbWin: res.tbWin } });
     A.G.scans.forEach(function (sd) { if (sd._id) A.save('scans/' + sd._id, null, 'delete'); });
   };
   H.board = function () { return upd({ phase: 'board' }); };
+  H.tiebreak = function () {
+    var G0 = g(), grp = tieGroup(G0); if (!grp || !needTb(G0)) return H.end();
+    var Q = A.clone(G0.tiebreak[G0.tbUsed || 0]); Q.tb = true; Q.tbClasses = grp.ids; Q.tbPlace = grp.place; Q.mode = 'percent';
+    var qs = G0.questions.concat([Q]);
+    return upd({ questions: qs, tbUsed: (G0.tbUsed || 0) + 1, q: qs.length - 1, phase: 'open', closedAt: null, timerEnd: +Q.timer ? Date.now() + Q.timer * 1000 : null });
+  };
   H.next = function () { var G0 = g(); return G0.q + 1 < G0.questions.length ? H.open(G0.q + 1) : H.end(); };
   H.end = function () { return upd({ phase: 'end', status: 'ended', ended: Date.now(), timerEnd: null }); };
   H.points = function (cid, pts, why) {
@@ -82,16 +107,21 @@
     var Q = game.questions[qi], cfg = game.cfg || {}, roster = game.roster || {};
     var right = Q.kind === 'survey' ? [] : (Q.correct || []), nCh = Q.kind === 'tf' ? 2 : (Q.n || 4);
     var P = (+Q.points || 0) * (Q.double ? 2 : 1), scored = Q.kind !== 'survey' && Q.mode !== 'none' && right.length;
-    var counts = [0, 0, 0, 0], per = {}, resp = {}, stud = {}, bonuses = [];
+    var counts = [0, 0, 0, 0], per = {}, resp = {}, stud = {}, bonuses = [], isTb = !!Q.tb, tbSet = Q.tbClasses || [], tbWin = null;
     var streak = Object.assign({}, (results && results.streak) || {});
     game.classes.forEach(function (c) { per[c.id] = { n: c.n, ans: 0, ok: 0, pts: 0, bonus: 0 }; });
     Object.keys(merged).forEach(function (card) {
       var r = roster[card], a = merged[card][0]; if (!r || a >= nCh) return;
       resp[card] = a; counts[a]++;
-      var pc = per[r[1]]; if (!pc) return;
+      var pc = per[r[1]]; if (!pc || (isTb && tbSet.indexOf(r[1]) < 0)) return;
       pc.ans++; if (right.indexOf(a) >= 0) pc.ok++;
     });
-    if (scored) {
+    if (isTb) {
+      var best = -1; tbSet.forEach(function (id) { var pc = per[id]; if (pc && pc.n) best = Math.max(best, pc.ok / pc.n); });
+      var win = tbSet.filter(function (id) { var pc = per[id]; return pc && pc.n && pc.ok / pc.n === best; });
+      tbWin = win.length && win.length < tbSet.length ? win : [];
+      Object.keys(resp).forEach(function (card) { stud[card] = 0; });
+    } else if (scored) {
       game.classes.forEach(function (c) {
         var pc = per[c.id];
         if (Q.mode === 'each') pc.pts = P * pc.ok - (+Q.penalty || 0) * (pc.ans - pc.ok);
@@ -125,7 +155,7 @@
         });
       }
     }
-    return { resp: resp, per: per, stud: stud, counts: counts, bonuses: bonuses, streak: streak };
+    return { resp: resp, per: per, stud: stud, counts: counts, bonuses: bonuses, streak: streak, tbWin: tbWin };
   }
   A.score = score;
 
@@ -151,8 +181,8 @@
       case 'lobby': return ['Show question 1', function () { return H.open(0); }, 'gold'];
       case 'open': return ['Finish round', H.finish, 'red'];
       case 'closed': return ['Reveal answer', H.reveal, 'gold'];
-      case 'reveal': return boardDue(G0) ? ['Leaderboard', H.board, ''] : [last ? 'Final results' : 'Next question', H.next, 'gold'];
-      case 'board': return [last ? 'Final results' : 'Next question', H.next, 'gold'];
+      case 'reveal': return !last ? (boardDue(G0) ? ['Leaderboard', H.board, ''] : ['Next question', H.next, 'gold']) : (boardDue(G0) || needTb(G0) ? ['Leaderboard', H.board, ''] : ['Final results', H.next, 'gold']);
+      case 'board': return !last ? ['Next question', H.next, 'gold'] : needTb(G0) ? ['⚖ Tiebreak question', H.tiebreak, 'gold'] : ['Final results', H.next, 'gold'];
       default: return null;
     }
   };
@@ -160,9 +190,27 @@
   A.newQuiz = function () { A.pendingEdit = 'new'; if (A.cur === 'quizzes') A.route(); else A.go('quizzes'); };
   A.editQuiz = function (id) { A.pendingEdit = id; if (A.cur === 'quizzes') A.route(); else A.go('quizzes'); };
   A.importQuiz = function (done) {
-    A.importQuestions(function (qs, title) {
-      var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
+    A.importQuestions(function (qs0, title) {
+      var sp = A.splitTb(qs0), qs = sp.main;
+      var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs, tiebreak: sp.tb };
       A.save('quizzes/' + id, z).then(function () { A.note('“' + title + '” is ready — ' + qs.length + ' questions'); A.confetti(1400); if (done) done(id); });
+    });
+  };
+  /* invite other people to scan: the scanner link, to share, copy or show as a QR code */
+  A.invite = function () {
+    if (!A.cloud) { A.modal('<h2 style="margin-top:0">👥 Invite people to scan</h2><p>Inviting works on the online site, where your school is saved. Open GishmaCard from its web address and sign in to share a scanner link.</p><div class="rowx end"><button class="btn" data-close>OK</button></div>'); return; }
+    var link = A.link('scan'), s = A.settings(), msg = 'Please help scan the cards for our ' + (s.school ? s.school + ' ' : '') + 'GishmaCard game. Open this on your phone: ' + link;
+    A.modal('<div class="spread"><h2 style="margin:0">👥 Invite people to scan</h2><button class="x" data-close aria-label="Close">✕</button></div>' +
+      '<p class="small muted">Send this link to the teachers or helpers who will scan the classes. It opens the scanner on their phone — no account or password. They can only scan; you run the game.</p>' +
+      '<div class="invite"><div class="qrbox" id="iqr" aria-label="QR code for the scanner link"></div><div class="stack" style="min-width:0">' +
+      '<input readonly id="ilink" value="' + esc(link) + '">' +
+      '<div class="rowx">' + (navigator.share ? '<button class="btn gold" id="ishare">Share…</button>' : '') + '<button class="btn" id="icopy">Copy link</button>' +
+      '<a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a>' +
+      '<a class="btn ghost" href="mailto:?subject=' + encodeURIComponent('GishmaCard — help scan the cards') + '&body=' + encodeURIComponent(msg) + '">Email</a></div>' +
+      '<p class="small muted" style="margin:0">Helpers in the room can also point their phone camera at the QR code.</p></div></div>', function (box) {
+      A.qr(link, $('#iqr', box));
+      $('#icopy', box).onclick = function () { navigator.clipboard.writeText(link).then(function () { A.note('Link copied'); }, function () { $('#ilink', box).select(); A.note('Press and hold the link to copy it'); }); };
+      if ($('#ishare', box)) $('#ishare', box).onclick = function () { navigator.share({ title: 'GishmaCard scanner', text: msg, url: link }).catch(function () { }); };
     });
   };
   /* start a new game while one is running: end it, or keep it to resume later */
@@ -242,9 +290,9 @@
         }
         function quizCard(z) {
           var n = (z.questions || []).length, on = z.id === selQ;
-          return '<label class="qcard' + (on ? ' on' : '') + '"><input type="radio" name="qsel" value="' + esc(z.id) + '"' + (on ? ' checked' : '') + '><span class="Llang' + (z.lang === 'en' ? '' : ' he') + '">' + (z.lang === 'en' ? 'E' : 'ע') + '</span>' +
-            '<span class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><span class="small muted" style="display:block">' + n + ' question' + (n === 1 ? '' : 's') + (z.updated ? ' · ' + new Date(z.updated).toLocaleDateString() : '') + '</span></span>' +
-            '<button type="button" class="btn sm ghost" data-edit="' + esc(z.id) + '">Edit</button></label>';
+          return '<div class="qcard' + (on ? ' on' : '') + '"><label class="qsel"><input type="radio" name="qsel" value="' + esc(z.id) + '"' + (on ? ' checked' : '') + '><span class="Llang' + (z.lang === 'en' ? '' : ' he') + '">' + (z.lang === 'en' ? 'E' : 'ע') + '</span>' +
+            '<span class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><span class="small muted" style="display:block">' + n + ' question' + (n === 1 ? '' : 's') + ' · ⚖ ' + (z.tiebreak || []).length + ' tiebreak' + (z.updated ? ' · ' + new Date(z.updated).toLocaleDateString() : '') + '</span></span>' +
+            '</label><button type="button" class="btn sm ghost" data-edit="' + esc(z.id) + '">Edit</button></div>';
         }
         function drawStart() {
           saveForm();
@@ -252,7 +300,7 @@
           if (A.pendingQuiz) { selQ = A.pendingQuiz; A.pendingQuiz = null; }
           if (!qz.some(function (z) { return z.id === selQ; })) selQ = qz.length ? qz[0].id : null;
           var off = form ? form.off : [];
-          el.innerHTML = '<h1>Start a new game</h1>' +
+          el.innerHTML = '<div class="spread"><h1>Start a new game</h1><button type="button" class="btn ghost" id="invite">👥 Invite people to scan</button></div>' +
             '<div class="startgrid"><div class="stack">' +
             // step 1 — the quiz
             '<div class="panel"><div class="stephd"><span class="stepn">1</span><h3>Choose a quiz</h3></div>' +
@@ -273,13 +321,15 @@
             recent();
           // quiz actions
           $('#qImp', el).onclick = function () {
-            A.importQuestions(function (qs, title) {
-              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
+            A.importQuestions(function (qs0, title) {
+              var sp = A.splitTb(qs0), qs = sp.main;
+              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs, tiebreak: sp.tb };
               saveForm(); selQ = id;
               A.save('quizzes/' + id, z).then(function () { A.note('“' + title + '” is ready — ' + qs.length + ' questions'); A.confetti(1400); drawStart(); });
             });
           };
           $('#qNew', el).onclick = function () { A.newQuiz(); };
+          $('#invite', el).onclick = A.invite;
           if ($('#qSample', el)) $('#qSample', el).onclick = function () { var id = A.newId(); saveForm(); selQ = id; A.save('quizzes/' + id, A.sampleQuiz()).then(drawStart); };
           if ($('#cImp', el)) $('#cImp', el).onclick = A.importStudents;
           $$('[name=qsel]', el).forEach(function (r) { r.onchange = function () { selQ = r.value; $$('.qcard', el).forEach(function (c) { c.classList.toggle('on', c.querySelector('input').checked); }); var g0 = $('#go', el); if (g0 && cl.length) g0.disabled = false; }; });
@@ -291,13 +341,33 @@
             var quiz = qz.find(function (z) { return z.id === selQ; });
             if (!quiz) { A.note('Choose a quiz first.'); return; }
             if (!(quiz.questions || []).length) { A.note('That quiz has no questions yet.'); return; }
-            var o = readOptions(), st = A.settings();
+            var o = readOptions(), st = A.settings(), gname = $('#gt', el).value.trim();
             if (st.boardEvery !== o.boardEvery || st.anon !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes)) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon: o.anon, prizes: o.prizes }));
-            form = null;
-            A.run(go, function () { return H.start(quiz.id, ids, $('#gt', el).value.trim(), o); });
+            var startIt = function () { form = null; return A.run(go, function () { return H.start(quiz.id, ids, gname, o); }); };
+            var tbN = (quiz.tiebreak || []).filter(function (q) { return q.text && (q.correct || []).length; }).length;
+            if (tbN < 3 && ids.length > 1) tbAsk(quiz, tbN, startIt); else startIt();
           };
           bindOptions();
           bindRecent();
+        }
+        /* fewer than 3 tiebreak questions: offer to add some before starting */
+        function tbAsk(quiz, n, startIt) {
+          A.modal('<h2 style="margin-top:0">⚖ Tiebreak questions</h2><p>If classes finish <b>tied</b> for a top place, a tiebreak question decides the winner. <b dir="auto">' + esc(quiz.title || 'This quiz') + '</b> has <b>' + n + '</b> — we recommend <b>3 to 5</b>.</p>' +
+            '<div class="stack" style="margin-top:12px"><button class="btn gold" data-tb="imp">⇪ Import tiebreak questions from a file</button><button class="btn ghost" data-tb="write">✎ Write them now</button><button class="btn ghost" data-tb="go">Start without ' + (n ? 'more' : 'them') + '</button>' +
+            '<div class="rowx end"><button class="btn ghost" data-close>Cancel</button></div></div>', function (box, close) {
+            $$('[data-tb]', box).forEach(function (b) {
+              b.onclick = function () {
+                close();
+                if (b.dataset.tb === 'go') return startIt();
+                if (b.dataset.tb === 'write') { A.pendingTab = 'tiebreak'; return A.editQuiz(quiz.id); }
+                A.importQuestions(function (qs) {
+                  var sp = A.splitTb(qs), add = sp.main.concat(sp.tb), z = A.clone(quiz); delete z.id;
+                  z.tiebreak = (z.tiebreak || []).concat(add); z.updated = Date.now();
+                  A.save('quizzes/' + quiz.id, z).then(function () { quiz.tiebreak = z.tiebreak; A.note(add.length + ' tiebreak questions added'); startIt(); });
+                }, 'tb');
+              };
+            });
+          });
         }
         function recent() {
           var gs = A.S.games.slice(0, 6); if (!gs.length) return '';
@@ -327,9 +397,9 @@
           var total = Object.keys(roster).length, scanners = new Set(A.G.scans.map(function (s) { return s.by + s.dev; })).size;
           var showQ = G0.phase !== 'lobby';
           el.innerHTML =
-            '<div class="spread"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><div class="rowx"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm gold" id="newG2">＋ New game</button></div></div>' +
+            '<div class="spread"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><div class="rowx"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm ghost" id="inv2">👥 Invite scanners</button><button class="btn sm gold" id="newG2">＋ New game</button></div></div>' +
             '<div class="two" style="margin-top:14px"><div class="stack">' +
-            '<div class="panel white"><div class="spread"><span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + A.phaseName(G0.phase) + '</span><span class="muted">Question ' + (G0.q + 1) + ' of ' + G0.questions.length + '</span><span class="timer" id="tmr" hidden></span></div>' +
+            '<div class="panel white"><div class="spread"><span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + A.phaseName(G0.phase) + '</span><span class="muted">' + (Q.tb ? '⚖ Tiebreak for ' + PLACE[(Q.tbPlace || 1) - 1] + ' place — only ' + tbClassNames(G0, Q).map(A.bdi).join(' & ') + ' count' : 'Question ' + (G0.q + 1) + ' of ' + nMain(G0)) + '</span><span class="timer" id="tmr" hidden></span></div>' +
             (showQ ? '<p class="qtext ' + (Q.lang !== 'en' ? 'heb' : '') + '" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '" style="font-size:26px;color:var(--ink);margin:14px 0">' + esc(Q.text) + '</p>' +
               '<div class="list" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '">' + ch.map(function (c, j) { var ok = (Q.correct || []).indexOf(j) >= 0 && Q.kind !== 'survey'; return '<div class="item"' + (ok ? ' style="box-shadow:0 0 0 2px var(--ok)"' : '') + '>' + A.Lb(j) + '<span class="grow" dir="auto">' + esc(c) + '</span>' + (ok ? '<b style="color:var(--ok)">✓</b>' : '') + '</div>'; }).join('') + '</div>' +
               '<p class="small muted" style="margin-top:8px">' + markLine(Q) + '</p>'
@@ -352,7 +422,7 @@
           if ($('#alt', el)) $('#alt', el).onclick = function () { A.run(this, A.altAction(G0)[1]); };
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
-          $('#newG2', el).onclick = A.newGame;
+          $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = A.invite;
           $('#endG', el).onclick = function () { A.confirm('End the game now?', 'End game', function () { H.end(); }); };
           $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
           $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
@@ -393,6 +463,7 @@
   })();
 
   function markLine(Q) {
+    if (Q.tb) return 'Tiebreak — no points; the class with more right answers wins the tie.';
     if (Q.kind === 'survey' || Q.mode === 'none') return 'Survey — no points.';
     var p = (+Q.points || 0) * (Q.double ? 2 : 1), d = Q.double ? ' · double points' : '';
     if (Q.mode === 'percent') return p + ' points × share of the class correct' + d;
@@ -423,9 +494,9 @@
           var G0 = g();
           var head = '<div class="stars"></div><div class="sbar">' + A.mark() + A.wm('he') + (G0 ? '<span class="t" dir="auto">' + esc(G0.title) + '</span>' : '') + '<div class="grow"></div>' +
             '<div class="ring" id="sring" hidden><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" cx="50" cy="50" r="44" stroke-dasharray="276.5" stroke-dashoffset="0"/></svg><b></b></div>' +
-            (G0 && G0.status === 'live' && G0.phase !== 'lobby' && G0.phase !== 'board' ? '<span class="count">' + (G0.q + 1) + ' / ' + G0.questions.length + '</span>' : '') + '<span class="bsd">בס״ד</span></div>';
+            (G0 && G0.status === 'live' && G0.phase !== 'lobby' && G0.phase !== 'board' ? '<span class="count">' + A.qCount(G0) + '</span>' : '') + '<span class="bsd">בס״ד</span></div>';
           var body;
-          if (!G0) body = '<div class="lobby">' + A.fan('big float') + A.wm('he') + A.wm('en', 'font-size:clamp(26px,3.4vw,52px)') + '<p style="font-size:22px;opacity:.85;margin:0">' + (A.owner ? 'Start a game from the Play page and it shows up here.' : 'Waiting for the game to start…') + '</p></div>';
+          if (!G0) body = '<div class="lobby">' + A.fan('big float') + A.wm('he') + A.wm('en', 'font-size:clamp(26px,3.4vw,52px)') + '<p style="font-size:22px;opacity:.85;margin:0">' + (A.owner ? 'Start a game from the Play page and it shows up here.' : 'Waiting for the game to start…') + '</p>' + A.moshiach('m-screen') + '</div>';
           else body = phaseBody(G0);
           root.innerHTML = head + '<div class="sbody">' + body + '</div>' + controls(G0) + '<div class="toasts" id="toasts"></div>' + (Snd.on && !Snd.ready() ? '<div class="soundhint" id="shint">Click anywhere to turn on sound</div>' : '');
           bindControls(G0); stimer(); afterDraw(G0);
@@ -452,7 +523,8 @@
         // the question, with its picture beside it (on the left for Hebrew, on the right for English)
         function qBlock(G0, Q, rev) {
           var heb = Q.lang !== 'en', dir = heb ? 'rtl' : 'ltr', ff = esc(Fonts.forText(heb ? 'he' : 'en', fontsOf(G0)));
-          return '<div class="qwrap' + (Q.img ? ' img' : '') + (rev ? ' rev' : '') + '" dir="' + dir + '"><div class="qtext" style="font-family:' + ff + '">' + esc(Q.text) + '</div>' +
+          var tbTag = Q.tb ? '<div class="tbtag">⚖ Tiebreak for ' + PLACE[(Q.tbPlace || 1) - 1] + ' place · ' + tbClassNames(G0, Q).map(A.bdi).join(' <span style="opacity:.6">vs</span> ') + '</div>' : '';
+          return tbTag + '<div class="qwrap' + (Q.img ? ' img' : '') + (rev ? ' rev' : '') + '" dir="' + dir + '"><div class="qtext" style="font-family:' + ff + '">' + esc(Q.text) + '</div>' +
             (Q.img ? '<figure class="qpic"><img data-qimg alt=""></figure>' : '') + '</div>';
         }
         function tiles(G0, Q, last) {
@@ -467,12 +539,13 @@
         }
         function phaseBody(G0) {
           var Q = G0.questions[G0.q] || {};
-          if (G0.phase === 'lobby') return '<div class="lobby">' + A.fan('big float') + '<div class="title" dir="auto">' + esc(G0.title) + '</div><p style="font-size:clamp(20px,2.4vw,32px);margin:0;opacity:.9">Get your cards ready!</p><div class="classes">' + G0.classes.map(function (c, i) { return '<span style="animation-delay:' + (i * 0.08) + 's"><i class="dot" style="background:' + esc(c.color) + '"></i><bdi>' + esc(c.name) + '</bdi> · ' + c.n + '</span>'; }).join('') + '</div>' + prizeLine(G0) + '<div class="banner">Lechatchila Ariber!</div></div>';
+          if (G0.phase === 'lobby') return '<div class="lobby">' + A.fan('big float') + '<div class="title" dir="auto">' + esc(G0.title) + '</div><p style="font-size:clamp(20px,2.4vw,32px);margin:0;opacity:.9">Get your cards ready!</p><div class="classes">' + G0.classes.map(function (c, i) { return '<span style="animation-delay:' + (i * 0.08) + 's"><i class="dot" style="background:' + esc(c.color) + '"></i><bdi>' + esc(c.name) + '</bdi> · ' + c.n + '</span>'; }).join('') + '</div>' + prizeLine(G0) + '<div class="banner">Lechatchila Ariber!</div>' + A.moshiach('m-screen') + '</div>';
           if (G0.phase === 'board') return board(G0);
           if (G0.phase === 'end') return finale(G0);
           var last = G0.phase === 'reveal' && G0.last && G0.last.q === G0.q ? G0.last : null;
           if (last) {
-            return qBlock(G0, Q, true) + tiles(G0, Q, last) + '<div class="counts">' + ranked(G0).map(function (c, i) {
+            var tbBan = Q.tb ? '<div class="banner tbban">' + ((last.tbWin || []).length ? '⚖ ' + last.tbWin.map(function (id) { return A.bdi(cls(G0, id).name); }).join(' & ') + (last.tbWin.length > 1 ? ' win' : ' wins') + ' the tiebreak!' : 'Still tied!') + '</div>' : '';
+            return qBlock(G0, Q, true) + tiles(G0, Q, last) + tbBan + '<div class="counts">' + ranked(G0).filter(inTb(Q)).map(function (c, i) {
               var p = last.per[c.id] || { pts: 0, bonus: 0, ok: 0, n: c.n }, pct = p.n ? Math.round(p.ok * 100 / p.n) : 0;
               return '<div class="ccard" style="animation-delay:' + (0.3 + i * 0.06) + 's"><div class="spread"><bdi class="n">' + esc(c.name) + '</bdi><span class="plus" data-plus="1" data-from="0" data-to="' + (p.pts + p.bonus) + '">+0</span></div><div style="opacity:.85">' + pct + '% correct</div><div class="bar"><i data-w="' + pct + '" style="width:0"></i></div></div>';
             }).join('') + '</div>' + ((last.bonuses || []).length ? '<div class="bonuses">' + last.bonuses.map(function (b, i) { return '<span style="animation-delay:' + (0.6 + i * 0.1) + 's"><b>+' + b.pts + '</b> ' + A.bdi(cls(G0, b.c).name) + ' · ' + A.bdi(b.why) + '</span>'; }).join('') + '</div>' : '');
@@ -492,7 +565,7 @@
           var names = G0.cfg && G0.cfg.showNames && !G0.cfg.anon && total <= 80 ? '<div class="ngrid">' + Object.keys(roster).sort(function (a, b) { return a - b; }).map(function (card) { return '<span class="' + (merged[card] ? 'got' : '') + '" dir="auto">' + esc(roster[card][0]) + '</span>'; }).join('') + '</div>' : '';
           return '<div class="spread"><div class="livecount"><span class="bigcount" id="bigc">' + n + '</span><span style="font-size:clamp(18px,2vw,26px);opacity:.9">of ' + total + ' answered</span>' + (G0.phase === 'closed' ? '<span class="closedtag">Round closed</span>' : '') + '</div>' +
             '<span style="opacity:.75;font-weight:700">' + A.markLine(Q) + '</span></div>' +
-            '<div class="counts">' + G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div class="ccard"><div class="spread"><bdi style="font-weight:800">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + c.n + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; }).join('') + '</div>' + names;
+            '<div class="counts">' + G0.classes.filter(inTb(Q)).map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div class="ccard"><div class="spread"><bdi style="font-weight:800">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + c.n + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; }).join('') + '</div>' + names;
         }
         function prizeLine(G0) {
           var pz = (G0.prizes || []).map(function (p, i) { return [p, i]; }).filter(function (x) { return x[0]; });
@@ -505,7 +578,9 @@
           var animate = boardAnim !== G0.id + ':' + G0.q; boardAnim = G0.id + ':' + G0.q;
           var prevOrder = r.slice().sort(function (a, b) { return prevT[b.id] - prevT[a.id]; }).map(function (c) { return c.id; });
           var max = Math.max(1, G0.totals[r[0] && r[0].id] || 0), up = G0.last && G0.last.up;
-          return '<h1 style="color:#fff;text-align:center;font-size:clamp(34px,5vw,70px);margin:0">Leaderboard</h1>' +
+          var lastQ = G0.q + 1 >= G0.questions.length, tg = lastQ ? tieGroup(G0) : null;
+          var tieBan = tg ? '<div class="banner tbban">⚖ ' + tg.ids.map(function (id) { return A.bdi(cls(G0, id).name); }).join(' & ') + ' are tied for ' + PLACE[tg.place - 1] + ' place' + (needTb(G0) ? ' — tiebreak question next!' : '') + '</div>' : '';
+          return '<h1 style="color:#fff;text-align:center;font-size:clamp(34px,5vw,70px);margin:0">Leaderboard</h1>' + tieBan +
             (up && last ? '<div class="banner">Lechatchila Ariber! ' + A.bdi(cls(G0, up).name) + ' climbed ' + G0.last.upBy + (G0.last.upBy === 1 ? ' place' : ' places') + '</div>' : '') +
             '<div class="board">' + r.map(function (c, i) {
               var t = G0.totals[c.id] || 0;

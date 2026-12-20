@@ -229,7 +229,8 @@
   };
 
   (function () {
-    var subs = [], editing = null, draft = null, saveT = null, dirty = false;
+    var subs = [], editing = null, draft = null, saveT = null, dirty = false, tab = 'questions';
+    function L() { draft[tab] = draft[tab] || []; return draft[tab]; }
     function persist() {
       dirty = true; clearTimeout(saveT);
       saveT = setTimeout(flush, 500);
@@ -249,7 +250,7 @@
           A.S.quizzes.forEach(function (z) {
             var r = document.createElement('div'); r.className = 'item';
             var n = (z.questions || []).length, tot = (z.questions || []).reduce(function (s, q) { return s + (q.mode === 'none' || q.kind === 'survey' ? 0 : (+q.points || 0) * (q.double ? 2 : 1)); }, 0);
-            r.innerHTML = '<span class="Llang' + (z.lang === 'en' ? '' : ' he') + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points</div></div>' +
+            r.innerHTML = '<span class="Llang' + (z.lang === 'en' ? '' : ' he') + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points · ' + ((z.tiebreak || []).length ? '⚖ ' + z.tiebreak.length + ' tiebreak' : '<span style="color:#B45309">no tiebreak questions</span>') + '</div></div>' +
               '<button class="btn sm" data-e>Edit</button><button class="btn sm ghost" data-d>Copy</button><button class="x" data-x aria-label="Delete quiz">✕</button>';
             r.querySelector('[data-e]').onclick = function () { openEditor(z); };
             r.querySelector('[data-d]').onclick = function () { var c = A.clone(z); delete c.id; c.title = (c.title || '') + ' (copy)'; c.updated = Date.now(); A.save('quizzes/' + A.newId(), c); };
@@ -257,16 +258,18 @@
             ql.appendChild(r);
           });
           $('#newQ', el).onclick = function () { var id = A.newId(), z = { title: '', lang: 'he', updated: Date.now(), questions: [newQuestion('he')] }; A.save('quizzes/' + id, z); z.id = id; openEditor(z); };
-          if (A.pendingEdit) { var pe = A.pendingEdit; A.pendingEdit = null; if (pe === 'new') $('#newQ', el).click(); else { var pz = A.S.quizzes.find(function (q) { return q.id === pe; }); if (pz) openEditor(pz); } }
           $('#impQ', el).onclick = function () {
-            A.importQuestions(function (qs, title) {
-              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs };
+            A.importQuestions(function (qs0, title) {
+              var sp = A.splitTb(qs0), qs = sp.main;
+              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs, tiebreak: sp.tb };
               A.save('quizzes/' + id, z).then(function () { A.note(qs.length + ' questions imported'); z.id = id; openEditor(z); });
             });
           };
           $('#sample', el).onclick = function () { A.save('quizzes/' + A.newId(), A.sampleQuiz()).then(function () { A.note('Sample quiz added'); }); };
+          // opened from another page: straight into a new quiz, or into one quiz
+          if (A.pendingEdit) { var pe = A.pendingEdit; A.pendingEdit = null; if (pe === 'new') $('#newQ', el).click(); else { var pz = A.S.quizzes.find(function (q) { return q.id === pe; }); if (pz) openEditor(pz); } }
         }
-        function openEditor(z) { editing = z.id; draft = A.clone(z); dirty = false; drawEditor(); }
+        function openEditor(z) { editing = z.id; draft = A.clone(z); draft.tiebreak = draft.tiebreak || []; tab = A.pendingTab || 'questions'; A.pendingTab = null; dirty = false; drawEditor(); }
         function drawEditor() {
           var z = draft;
           el.innerHTML = '<div class="spread"><button class="btn sm ghost" id="back">← All quizzes</button><span class="rowx"><span class="small muted" id="savedMsg">Saves as you type</span><button class="btn sm gold" id="playQ">▶ Start a game with this quiz</button></span></div>' +
@@ -274,8 +277,10 @@
             '<div><label>New questions in</label><div class="seg" id="ql"><button data-l="he"' + (z.lang !== 'en' ? ' class="on"' : '') + '>עברית</button><button data-l="en"' + (z.lang === 'en' ? ' class="on"' : '') + '>English</button></div></div></div>' +
             '<div class="rowx" style="margin-top:12px"><span class="small muted">All questions:</span><input id="allPts" type="number" min="0" style="width:110px" placeholder="points"><select id="allMode" style="width:auto">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm ghost" id="applyAll">Apply to all</button></div>' +
             '<div class="rowx" style="margin-top:12px"><span class="small muted">Fonts for this quiz:</span><button class="btn sm ghost" id="qfHe">Hebrew: <b>' + esc(z.fontHe || 'school default') + '</b></button><button class="btn sm ghost" id="qfEn">English: <b>' + esc(z.fontEn || 'school default') + '</b></button>' + (z.fontHe || z.fontEn ? '<button class="btn sm ghost" id="qfReset">Use the school fonts</button>' : '') + '</div></div>' +
-            '<div id="qs" style="margin-top:16px"></div>' +
-            '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="paste">Paste questions</button><button class="btn ghost" id="impQ2">Import from a file</button></div>';
+            '<div class="qtabs" id="qtabs"><button data-tab="questions"' + (tab === 'questions' ? ' class="on"' : '') + '>Questions <span class="cnt">' + (z.questions || []).length + '</span></button><button data-tab="tiebreak"' + (tab === 'tiebreak' ? ' class="on"' : '') + '>⚖ Tiebreak <span class="cnt' + ((z.tiebreak || []).length < 3 ? ' low' : '') + '">' + (z.tiebreak || []).length + '</span></button></div>' +
+            (tab === 'tiebreak' ? '<div class="tbnote"><b>Tiebreak questions</b> are only used if classes are tied for a top place at the end of the game — the tied classes answer one, and the class with more right answers wins the tie. Add <b>3 to 5</b>.</div>' : '') +
+            '<div id="qs" style="margin-top:12px"></div>' +
+            '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">' + (tab === 'tiebreak' ? 'Add tiebreak question' : 'Add question') + '</button><button class="btn ghost" id="paste">Paste questions</button><button class="btn ghost" id="impQ2">Import from a file</button></div>';
           $('#back', el).onclick = function () { flush(); drawList(); };
           $('#playQ', el).onclick = function () {
             flush();
@@ -287,21 +292,33 @@
           $$('#ql button', el).forEach(function (b) { b.onclick = function () { z.lang = b.dataset.l; persist(); $$('#ql button', el).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
           $('#applyAll', el).onclick = function () {
             var p = $('#allPts', el).value, m = $('#allMode', el).value;
-            z.questions.forEach(function (q) { if (q.kind === 'survey') return; if (p !== '') q.points = +p; q.mode = m; });
+            L().forEach(function (q) { if (q.kind === 'survey') return; if (p !== '') q.points = +p; q.mode = m; });
             persist(); drawQs();
           };
-          $('#addQ', el).onclick = function () { z.questions.push(newQuestion(z.lang)); persist(); drawQs(); var last = $$('#qs .q', el).pop(); if (last) { last.scrollIntoView({ block: 'center' }); last.querySelector('textarea').focus(); } };
+          $$('#qtabs button', el).forEach(function (b) { b.onclick = function () { flush(); tab = b.dataset.tab; drawEditor(); }; });
+          $('#addQ', el).onclick = function () { L().push(newQuestion(z.lang)); persist(); drawQs(); updTabs(); var last = $$('#qs .q', el).pop(); if (last) { last.scrollIntoView({ block: 'center' }); last.querySelector('textarea').focus(); } };
           $('#paste', el).onclick = pasteDialog;
-          $('#impQ2', el).onclick = function () { A.importQuestions(function (qs) { draft.questions = draft.questions.concat(qs); persist(); drawQs(); A.note(qs.length + ' questions added'); }); };
+          $('#impQ2', el).onclick = function () {
+            A.importQuestions(function (qs) {
+              var sp = A.splitTb(qs);
+              if (tab === 'tiebreak') draft.tiebreak = draft.tiebreak.concat(sp.main, sp.tb); else { draft.questions = draft.questions.concat(sp.main); draft.tiebreak = draft.tiebreak.concat(sp.tb); }
+              persist(); drawEditor(); A.note(qs.length + ' questions added' + (sp.tb.length && tab !== 'tiebreak' ? ' (' + sp.tb.length + ' to Tiebreak)' : ''));
+            }, tab === 'tiebreak' ? 'tb' : undefined);
+          };
           $('#qfHe', el).onclick = function () { A.fontDialog('he', z.fontHe || A.settings().fontHe, function (n) { z.fontHe = n; persist(); drawEditor(); }); };
           $('#qfEn', el).onclick = function () { A.fontDialog('en', z.fontEn || A.settings().fontEn, function (n) { z.fontEn = n; persist(); drawEditor(); }); };
           if ($('#qfReset', el)) $('#qfReset', el).onclick = function () { z.fontHe = ''; z.fontEn = ''; persist(); drawEditor(); };
           drawQs();
         }
         function drawQs() {
-          var box = $('#qs', el), z = draft; box.innerHTML = '';
-          z.questions.forEach(function (q, i) { box.appendChild(qEditor(q, i)); });
-          if (!z.questions.length) box.innerHTML = '<div class="empty">No questions yet.</div>';
+          var box = $('#qs', el); box.innerHTML = '';
+          L().forEach(function (q, i) { box.appendChild(qEditor(q, i)); });
+          if (!L().length) box.innerHTML = '<div class="empty">' + (tab === 'tiebreak' ? 'No tiebreak questions yet. Add 3–5, or import them.' : 'No questions yet.') + '</div>';
+          updTabs();
+        }
+        function updTabs() {
+          var b = $$('#qtabs .cnt', el); if (b.length < 2) return;
+          b[0].textContent = (draft.questions || []).length; b[1].textContent = (draft.tiebreak || []).length; b[1].classList.toggle('low', (draft.tiebreak || []).length < 3);
         }
         function qfont(q) { var st = A.settings(); return Fonts.forText(q.lang === 'en' ? 'en' : 'he', { he: draft.fontHe || st.fontHe, en: draft.fontEn || st.fontEn }); }
         function qEditor(q, i) {
@@ -345,10 +362,10 @@
               q.correct = cs; persist(); re();
             }
             else if (b.hasAttribute('data-dbl')) { q.double = !q.double; persist(); re(); }
-            else if (b.hasAttribute('data-up') && i > 0) { var t = draft.questions[i - 1]; draft.questions[i - 1] = q; draft.questions[i] = t; persist(); drawQs(); }
-            else if (b.hasAttribute('data-dn') && i < draft.questions.length - 1) { var t2 = draft.questions[i + 1]; draft.questions[i + 1] = q; draft.questions[i] = t2; persist(); drawQs(); }
-            else if (b.hasAttribute('data-dup')) { var c = A.clone(q); c.id = A.newId(); draft.questions.splice(i + 1, 0, c); persist(); drawQs(); }
-            else if (b.hasAttribute('data-del')) { draft.questions.splice(i, 1); persist(); drawQs(); }
+            else if (b.hasAttribute('data-up') && i > 0) { var Q = L(), t = Q[i - 1]; Q[i - 1] = q; Q[i] = t; persist(); drawQs(); }
+            else if (b.hasAttribute('data-dn') && i < L().length - 1) { var Q2 = L(), t2 = Q2[i + 1]; Q2[i + 1] = q; Q2[i] = t2; persist(); drawQs(); }
+            else if (b.hasAttribute('data-dup')) { var c = A.clone(q); c.id = A.newId(); L().splice(i + 1, 0, c); persist(); drawQs(); }
+            else if (b.hasAttribute('data-del')) { L().splice(i, 1); persist(); drawQs(); }
             else if (b.hasAttribute('data-addimg')) { d.querySelector('[data-file]').click(); }
             else if (b.hasAttribute('data-rmimg')) { q.img = null; persist(); re(); }
           });
@@ -392,7 +409,7 @@
                 q.choices = [0, 1, 2, 3].map(function (j) { return ans[j] ? ans[j].replace(/^\*\s*/, '') : ''; });
                 q.correct = ans.map(function (a, j) { return /^\*/.test(a) ? j : -1; }).filter(function (j) { return j >= 0; });
                 if (!q.correct.length) { q.kind = 'survey'; q.mode = 'none'; }
-                draft.questions.push(q);
+                L().push(q);
               });
               persist(); close(); drawQs(); A.note(blocks.length + ' questions added');
             };
