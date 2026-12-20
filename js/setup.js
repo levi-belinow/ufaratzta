@@ -13,28 +13,35 @@
         function draw() {
           var s = A.settings(), st = A.allStudents(), live = A.G.game && A.G.game.status === 'live' ? A.G.game : null;
           if (!A.owner) {
-            el.innerHTML = '<section class="hero"><div><h1>Ready to scan</h1><p>Point your phone at the class and every card it sees is read. The principal runs the game and finishes each round.</p><div class="rowx"><a class="btn gold big" href="#scan">Open scanner</a><a class="btn ghost" href="#screen">Show screen</a>' + A.installHtml() + '</div></div></section>';
+            el.innerHTML = '<section class="hero"><div>' + A.wm('he') + '<div style="margin:6px 0 16px">' + A.wm('en', 'font-size:26px') + '</div><h2 style="color:#fff">Ready to scan</h2><p>Point your phone at the class and every card it sees turns into a name and an answer. The principal runs the game and finishes each round.</p><div class="rowx"><a class="btn gold big" href="#scan">Open scanner</a><a class="btn glass" href="#screen">Show screen</a>' + A.installHtml() + '</div></div><div style="display:grid;place-items:center">' + A.fan('big float') + '</div></section>';
             return;
           }
+          var steps = [
+            { t: 'Add your classes', d: st.length ? A.S.classes.length + ' classes · ' + st.length + ' students' : 'Paste in the names — each class is a team', href: 'classes', done: st.length > 0 },
+            { t: 'Print the cards', d: s.printedAt ? 'Printed ' + new Date(s.printedAt).toLocaleDateString() : 'Hebrew names, בס״ד on top', href: 'classes', done: !!s.printedAt },
+            { t: 'Write a quiz', d: A.S.quizzes.length ? A.S.quizzes.length + ' quizzes ready' : 'Hebrew or English, your fonts', href: 'quizzes', done: A.S.quizzes.length > 0 },
+            { t: 'Play!', d: A.S.games.length ? A.S.games.length + ' games played' : 'Bonuses, streaks, leaderboard', href: 'play', done: A.S.games.length > 0 }
+          ];
+          var doneN = steps.filter(function (x) { return x.done; }).length;
           el.innerHTML =
             '<section class="hero"><div>' +
-            '<h1>' + (live ? 'A game is live!' : 'One card. Every kid. The whole school.') + '</h1>' +
-            '<p>' + (live ? A.bdi(live.title) + ' — question ' + (live.q + 1) + ' of ' + live.questions.length + '.' : 'Students hold up their card with their answer — <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi> — on top. Teachers snap the room, and points go to each class.') + '</p>' +
-            '<div class="rowx"><a class="btn gold big" href="#play">' + (live ? 'Back to the game' : 'Start a game') + '</a><a class="btn ghost" href="#screen" style="background:rgba(255,255,255,.15);color:#fff;box-shadow:none">Projector screen</a>' + A.installHtml() + '</div>' +
-            '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev" style="max-width:380px;transform:rotate(-4deg)"></canvas></div></section>' +
-            '<div class="steps">' +
-            step(0, 'Add your classes', st.length ? A.S.classes.length + ' classes · ' + st.length + ' students' : 'Each class is a team', 'classes') +
-            step(1, 'Print the cards', 'Names in Hebrew, <bdi>בס״ד</bdi> on top', 'classes') +
-            step(2, 'Write a quiz', A.S.quizzes.length ? A.S.quizzes.length + ' quizzes ready' : 'Hebrew or English', 'quizzes') +
-            step(3, 'Play!', 'Bonus points, streaks, leaderboard', 'play') +
-            '</div>' +
-            (A.cloud ? '<div class="panel" style="margin-top:18px"><div class="two"><div><h3>Invite your teachers</h3><p class="small muted">Send this link to the teachers. It opens the scanner on their phone — no account or password. They can scan, but only you can run the game.</p>' +
+            '<div class="eyebrow" style="color:var(--acc)">' + (live ? 'A game is live' : doneN === 4 ? 'All set' : 'Getting started · ' + doneN + ' of 4 done') + '</div>' +
+            '<h1>' + (live ? A.esc(live.title) : 'One card. Every kid. The whole school.') + '</h1>' +
+            '<p>' + (live ? 'Question ' + (live.q + 1) + ' of ' + live.questions.length + ' — ' + A.phaseName(live.phase) + '.' : 'Students hold up their card with their answer — <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi> — on top. Teachers scan the room, and points go to each class.') + '</p>' +
+            '<div class="rowx"><a class="btn gold big" href="#play">' + (live ? 'Back to the game' : 'Start a game') + '</a><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>' +
+            (live ? '' : '<div class="progress" aria-label="Setup progress"><i style="width:' + (doneN * 25) + '%"></i></div>') +
+            '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:380px;transform:rotate(-4deg)"></canvas></div></section>' +
+            '<div class="steps">' + steps.map(function (x, i) {
+              return '<a class="step' + (x.done ? ' done' : '') + '" href="#' + x.href + '"><span class="L L' + i + '">' + (x.done ? '✓' : LET[i]) + '</span><span><b>' + esc(x.t) + '</b><span class="small muted">' + esc(x.d) + '</span></span></a>';
+            }).join('') + '</div>' +
+            (A.cloud ? '<div class="panel" style="margin-top:18px"><div class="two"><div><div class="eyebrow">For your teachers</div><h3>Invite them to scan</h3><p class="small muted">Send this link. It opens the scanner on their phone — no account or password. They can scan, but only you can run the game.</p>' +
               '<div class="rowx"><input readonly id="tlink" value="' + esc(A.link('scan')) + '" style="flex:1;min-width:220px"><button class="btn sm" id="tcopy">Copy link</button></div>' +
               '<p class="small muted" style="margin-top:12px">For the projector computer: <a href="' + esc(A.link('screen')) + '">screen link</a> · <button class="btn sm ghost" id="scopy">Copy</button></p></div>' +
-              '<div style="display:grid;place-items:center"><div id="tqr" style="width:170px;height:170px;background:#fff;border-radius:12px;padding:6px" aria-label="QR code for the teacher link"></div><span class="small muted">Teachers can scan this with their camera</span></div></div></div>' : '') +
+              '<div style="display:grid;place-items:center;gap:6px"><div id="tqr" style="width:170px;height:170px;background:#fff;border-radius:16px;padding:8px;box-shadow:var(--shadow)" aria-label="QR code for the teacher link"></div><span class="small muted">Teachers can scan this with their camera</span></div></div></div>' : '') +
             '<div class="grid" style="margin-top:18px">' +
-            '<div class="panel"><h3>Three screens, one game</h3><p class="small muted" style="margin:0">Open this page on the projector computer and choose <b>Screen</b>. Teachers open it on their phones and choose <b>Scanner</b>. Only your account can finish a round, reveal the answer or move on. Teachers can only scan.</p></div>' +
-            '<div class="panel"><h3>Tips for a clean scan</h3><p class="small muted" style="margin:0">Hold cards flat and still, fingers on the white edge. Stand 2 to 5 metres away and take the photo straight on. Snap again to catch anyone missed — every photo adds to the round.</p></div>' +
+            '<div class="panel"><div class="eyebrow">How it works</div><h3>Three screens, one game</h3><p class="small muted" style="margin:0">The projector computer shows the <b>Screen</b>. Teachers use the <b>Scanner</b> on their phones. Only your account can finish a round, reveal the answer, give points or move on.</p></div>' +
+            '<div class="panel"><div class="eyebrow">Tips</div><h3>For a clean scan</h3><p class="small muted" style="margin:0">Cards flat and still, fingers on the white edge. Stand 2 to 5 metres away and sweep slowly. Every scan adds to the round, so go again to catch anyone missed.</p></div>' +
+            '<div class="panel"><div class="eyebrow">Make it yours</div><h3>Colours & fonts</h3><p class="small muted" style="margin:0 0 10px">Choose a colour theme, dark mode, and the Hebrew and English fonts for your quizzes.</p><a class="btn sm ghost" href="#settings">Open settings</a></div>' +
             '</div>';
           if (A.cloud) {
             A.qr(A.link('scan'), $('#tqr', el));
@@ -43,11 +50,10 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           var cv = $('#heroCard', el);
-          if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ג׳' }, 'std', { school: s.school });
+          if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe });
         }
-        function step(i, t, d, href) { return '<a class="step" href="#' + href + '"><span class="L L' + i + '">' + LET[i] + '</span><span><b>' + esc(t) + '</b><span class="small muted">' + d + '</span></span></a>'; }
         draw();
-        ['classes', 'quizzes', 'game', 'settings', 'install'].forEach(function (k) { subs.push(A.on(k, function () { if (A.cur === 'home') draw(); })); });
+        ['classes', 'quizzes', 'game', 'settings', 'install', 'games'].forEach(function (k) { subs.push(A.on(k, function () { if (A.cur === 'home') draw(); })); });
       },
       leave: function () { offAll(subs); }
     };
@@ -165,15 +171,16 @@
               A.freeCards(ex).forEach(function (n) { cards.push({ number: n }); });
               return cards;
             }
-            function prev() { var l = list(); Cards.preview($('#pprev', box), l[0] || { number: 1 }, $('#psz', box).value, { school: s.school, paper: $('#ppp', box).value }); }
+            function prev() { var l = list(); Cards.preview($('#pprev', box), l[0] || { number: 1 }, $('#psz', box).value, { school: s.school, paper: $('#ppp', box).value, fontHe: s.fontHe }); }
             prev(); box.onchange = prev;
             $('#pgo', box).onclick = async function () {
               var l = list(); if (!l.length) { A.note('Choose at least one class.'); return; }
               var b = this; b.disabled = true;
               try {
-                var blob = await Cards.buildPdf(l, { size: $('#psz', box).value, paper: $('#ppp', box).value, school: s.school, onProgress: function (i, n) { $('#pmsg', box).textContent = 'Making cards… ' + i + ' of ' + n; } });
+                var blob = await Cards.buildPdf(l, { size: $('#psz', box).value, paper: $('#ppp', box).value, school: s.school, fontHe: s.fontHe, onProgress: function (i, n) { $('#pmsg', box).textContent = 'Making cards… ' + i + ' of ' + n; } });
                 $('#pmsg', box).textContent = l.length + ' cards ready.';
-                await A.downloadFile('Answer cards' + ($('#psz', box).value === 'big' ? ' large' : '') + '.pdf', blob);
+                var ok = await A.downloadFile('GishmaCard answer cards' + ($('#psz', box).value === 'big' ? ' large' : '') + '.pdf', blob);
+                if (ok) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { printedAt: Date.now() }));
               } catch (e) { console.error(e); $('#pmsg', box).textContent = 'Couldn’t make the PDF: ' + (e.message || e); }
               b.disabled = false;
             };
@@ -248,7 +255,8 @@
           el.innerHTML = '<div class="spread"><button class="btn sm ghost" id="back">← All quizzes</button><span class="small muted" id="savedMsg">Saves as you type</span></div>' +
             '<div class="panel" style="margin-top:12px"><div class="f2"><div style="grid-column:span 2"><label for="qt">Quiz title</label><input id="qt" dir="auto" value="' + esc(z.title) + '" placeholder="Parshas Shemos quiz"></div>' +
             '<div><label>New questions in</label><div class="seg" id="ql"><button data-l="he"' + (z.lang !== 'en' ? ' class="on"' : '') + '>עברית</button><button data-l="en"' + (z.lang === 'en' ? ' class="on"' : '') + '>English</button></div></div></div>' +
-            '<div class="rowx" style="margin-top:12px"><span class="small muted">All questions:</span><input id="allPts" type="number" min="0" style="width:110px" placeholder="points"><select id="allMode" style="width:auto">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm ghost" id="applyAll">Apply to all</button></div></div>' +
+            '<div class="rowx" style="margin-top:12px"><span class="small muted">All questions:</span><input id="allPts" type="number" min="0" style="width:110px" placeholder="points"><select id="allMode" style="width:auto">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm ghost" id="applyAll">Apply to all</button></div>' +
+            '<div class="rowx" style="margin-top:12px"><span class="small muted">Fonts for this quiz:</span><button class="btn sm ghost" id="qfHe">Hebrew: <b>' + esc(z.fontHe || 'school default') + '</b></button><button class="btn sm ghost" id="qfEn">English: <b>' + esc(z.fontEn || 'school default') + '</b></button>' + (z.fontHe || z.fontEn ? '<button class="btn sm ghost" id="qfReset">Use the school fonts</button>' : '') + '</div></div>' +
             '<div id="qs" style="margin-top:16px"></div>' +
             '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">Add question</button><button class="btn ghost" id="paste">Paste questions</button></div>';
           $('#back', el).onclick = function () { flush(); drawList(); };
@@ -261,6 +269,9 @@
           };
           $('#addQ', el).onclick = function () { z.questions.push(newQuestion(z.lang)); persist(); drawQs(); var last = $$('#qs .q', el).pop(); if (last) { last.scrollIntoView({ block: 'center' }); last.querySelector('textarea').focus(); } };
           $('#paste', el).onclick = pasteDialog;
+          $('#qfHe', el).onclick = function () { A.fontDialog('he', z.fontHe || A.settings().fontHe, function (n) { z.fontHe = n; persist(); drawEditor(); }); };
+          $('#qfEn', el).onclick = function () { A.fontDialog('en', z.fontEn || A.settings().fontEn, function (n) { z.fontEn = n; persist(); drawEditor(); }); };
+          if ($('#qfReset', el)) $('#qfReset', el).onclick = function () { z.fontHe = ''; z.fontEn = ''; persist(); drawEditor(); };
           drawQs();
         }
         function drawQs() {
@@ -268,6 +279,7 @@
           z.questions.forEach(function (q, i) { box.appendChild(qEditor(q, i)); });
           if (!z.questions.length) box.innerHTML = '<div class="empty">No questions yet.</div>';
         }
+        function qfont(q) { var st = A.settings(); return Fonts.forText(q.lang === 'en' ? 'en' : 'he', { he: draft.fontHe || st.fontHe, en: draft.fontEn || st.fontEn }); }
         function qEditor(q, i) {
           var d = document.createElement('div'); d.className = 'q';
           var he = q.lang !== 'en', ch = A.qChoices(q), noPts = q.kind === 'survey' || q.mode === 'none';
@@ -276,8 +288,9 @@
             '<div class="seg" data-k>' + [['mc', 'Multiple choice'], ['tf', 'True / false'], ['survey', 'Survey']].map(function (k) { return '<button data-v="' + k[0] + '"' + (q.kind === k[0] ? ' class="on"' : '') + '>' + k[1] + '</button>'; }).join('') + '</div>' +
             '<div class="seg" data-lang><button data-v="he"' + (he ? ' class="on"' : '') + '>עב</button><button data-v="en"' + (!he ? ' class="on"' : '') + '>EN</button></div>' +
             '<span style="flex:1"></span><button class="x" data-up aria-label="Move up">↑</button><button class="x" data-dn aria-label="Move down">↓</button><button class="x" data-dup aria-label="Duplicate">⧉</button><button class="x" data-del aria-label="Delete question">✕</button></div>' +
-            '<textarea data-text dir="' + (he ? 'rtl' : 'ltr') + '" class="' + (he ? 'he' : '') + '" style="font-size:18px" placeholder="' + (he ? 'כתבו את השאלה כאן' : 'Type the question') + '">' + esc(q.text) + '</textarea>' +
-            '<div class="choices" dir="' + (he ? 'rtl' : 'ltr') + '">' + ch.map(function (c, j) {
+            '<textarea data-text dir="' + (he ? 'rtl' : 'ltr') + '" style="font-size:19px;font-weight:700;font-family:' + esc(qfont(q)) + '" placeholder="' + (he ? 'כתבו את השאלה כאן' : 'Type the question') + '">' + esc(q.text) + '</textarea>' +
+            (q.img ? '<div class="qimg"><img data-img="' + esc(q.img) + '" alt="Question picture"><button class="x" data-rmimg aria-label="Remove picture">✕</button></div>' : '<div style="margin-top:8px"><button class="btn sm ghost" data-addimg>Add a picture</button><input type="file" accept="image/*" data-file hidden></div>') +
+            '<div class="choices" dir="' + (he ? 'rtl' : 'ltr') + '" style="font-family:' + esc(qfont(q)) + '">' + ch.map(function (c, j) {
               var on = (q.correct || []).indexOf(j) >= 0;
               return '<div class="choice"><span class="L L' + j + '" style="font-size:20px">' + LET[j] + '</span>' +
                 (q.kind === 'tf' ? '<div class="grow" style="flex:1;font-weight:600" dir="' + (he ? 'rtl' : 'ltr') + '">' + esc(c) + '</div>' : '<input data-ch="' + j + '" dir="' + (he ? 'rtl' : 'ltr') + '" value="' + esc(c) + '" placeholder="' + (he ? 'תשובה ' : 'Answer ') + LET[j] + '">') +
@@ -312,6 +325,8 @@
             else if (b.hasAttribute('data-dn') && i < draft.questions.length - 1) { var t2 = draft.questions[i + 1]; draft.questions[i + 1] = q; draft.questions[i] = t2; persist(); drawQs(); }
             else if (b.hasAttribute('data-dup')) { var c = A.clone(q); c.id = A.newId(); draft.questions.splice(i + 1, 0, c); persist(); drawQs(); }
             else if (b.hasAttribute('data-del')) { draft.questions.splice(i, 1); persist(); drawQs(); }
+            else if (b.hasAttribute('data-addimg')) { d.querySelector('[data-file]').click(); }
+            else if (b.hasAttribute('data-rmimg')) { q.img = null; persist(); re(); }
           });
           d.addEventListener('input', function (e) {
             var t = e.target;
@@ -324,7 +339,14 @@
             var ex = d.querySelector('[data-explain]'); if (ex) ex.innerHTML = explain(q);
             persist();
           });
-          d.addEventListener('change', function (e) { if (e.target.hasAttribute('data-mode')) { q.mode = e.target.value; persist(); re(); } });
+          d.addEventListener('change', function (e) {
+            if (e.target.hasAttribute('data-mode')) { q.mode = e.target.value; persist(); re(); }
+            if (e.target.hasAttribute('data-file') && e.target.files[0]) {
+              A.note('Adding the picture…');
+              A.saveImage(e.target.files[0]).then(function (id) { q.img = id; persist(); re(); }, function () { A.note('That file isn’t a picture we can use.'); });
+            }
+          });
+          var im = d.querySelector('[data-img]'); if (im) A.image(q.img).then(function (u) { if (u) im.src = u; });
           return d;
         }
         function explain(q) {
@@ -363,6 +385,12 @@
   })();
 
   /* ================= SETTINGS ================= */
+  A.fontDialog = function (kind, current, onPick) {
+    A.modal('<div class="spread"><h2 style="margin:0">' + (kind === 'he' ? 'Hebrew font' : 'English font') + '</h2><button class="x" data-close aria-label="Close">✕</button></div><p class="small muted">' + (kind === 'he' ? 'Used for Hebrew questions and answers on the screen, and for names on the cards.' : 'Used for English questions and answers on the screen.') + '</p><div class="fontbox" id="fbox"></div><div class="rowx end" style="margin-top:14px"><button class="btn" data-close>Done</button></div>', function (box) {
+      box.classList.add('wide');
+      Fonts.picker($('#fbox', box), kind, current, onPick);
+    });
+  };
   (function () {
     var subs = [], t = null, s = null, dirty = false;
     function persist() { dirty = true; clearTimeout(t); t = setTimeout(function () { dirty = false; A.save('config/settings', A.clone(s)); }, 600); }
@@ -370,25 +398,38 @@
       render: function (el) {
         s = A.settings();
         function num(k, label, help) { return '<div><label for="s_' + k + '">' + label + '</label><input id="s_' + k + '" data-k="' + k + '" type="number" min="0" value="' + (+s[k] || 0) + '">' + (help ? '<div class="small muted">' + help + '</div>' : '') + '</div>'; }
+        function fontRow(kind) {
+          var n = kind === 'he' ? s.fontHe : s.fontEn, sample = kind === 'he' ? 'כמה ימים נמשך חג החנוכה?' : 'How many days is Chanukah?';
+          Fonts.load(n);
+          return '<div class="fontrow"><span class="sample" dir="' + (kind === 'he' ? 'rtl' : 'ltr') + '" style="font-family:' + esc(Fonts.stack(n)) + '">' + sample + '</span><span class="small muted"><b>' + esc(n) + '</b></span><button class="btn sm ghost" data-font="' + kind + '">Change</button></div>';
+        }
+        var P = Theme.P, mode = Theme.getMode(), cur = s.palette || 'royal', cust = s.custom || { b1: '#4338CA', b2: '#2563EB', acc: '#FFC233' };
         el.innerHTML = '<h1>Settings</h1>' +
           '<div class="two"><div class="stack">' +
-          '<div class="panel"><h3>Name</h3><div class="f2"><div><label for="s_title">Game name</label><input id="s_title" data-t="title" dir="auto" value="' + esc(s.title) + '"></div><div><label for="s_school">School</label><input id="s_school" data-t="school" dir="auto" value="' + esc(s.school) + '" placeholder="Printed on the cards"></div></div></div>' +
-          '<div class="panel"><h3>Automatic bonuses</h3><p class="small muted">Set any to 0 to turn it off.</p><div class="f2">' +
+          '<div class="panel"><div class="eyebrow">Look</div><h3>Colour theme</h3><p class="small muted">The whole school sees the same theme, on every phone and screen.</p><div class="palettes" id="pals">' +
+          Object.keys(P).map(function (k) { var p = P[k]; return '<button class="pal' + (cur === k ? ' on' : '') + '" data-p="' + k + '"><div class="sw" style="background:linear-gradient(135deg,' + p.b1 + ',' + p.b2 + ')"><i style="background:' + p.acc + '"></i></div><b>' + p.name + '</b></button>'; }).join('') +
+          '<button class="pal' + (cur === 'custom' ? ' on' : '') + '" data-p="custom"><div class="sw" style="background:linear-gradient(135deg,' + cust.b1 + ',' + cust.b2 + ')"><i style="background:' + cust.acc + '"></i></div><b>Your own</b></button></div>' +
+          '<div class="rowx" id="custom" style="margin-top:12px"' + (cur === 'custom' ? '' : ' hidden') + '><label class="rowx" style="margin:0">Colour 1 <input type="color" id="c_b1" value="' + cust.b1 + '"></label><label class="rowx" style="margin:0">Colour 2 <input type="color" id="c_b2" value="' + cust.b2 + '"></label><label class="rowx" style="margin:0">Highlight <input type="color" id="c_acc" value="' + cust.acc + '"></label></div>' +
+          '<div class="spread" style="margin-top:16px"><div><b>Light or dark</b><div class="small muted">Just for this device. The projector screen is always dark.</div></div><div class="seg" id="mode">' + [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']].map(function (m) { return '<button data-m="' + m[0] + '"' + (mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>'; }).join('') + '</div></div>' +
+          '<div class="spread" style="margin-top:12px"><div><b>Sound effects</b><div class="small muted">On the projector screen. Just for this device.</div></div><div class="seg" id="snd"><button data-v="1"' + (Snd.on ? ' class="on"' : '') + '>On</button><button data-v="0"' + (!Snd.on ? ' class="on"' : '') + '>Off</button></div></div></div>' +
+          '<div class="panel"><div class="eyebrow">Fonts</div><h3>Quiz fonts</h3><p class="small muted">The school’s default. Each quiz can pick its own too.</p><div class="stack">' + fontRow('he') + fontRow('en') + '</div></div>' +
+          '<div class="panel"><div class="eyebrow">Points</div><h3>Automatic bonuses</h3><p class="small muted">Set any to 0 to turn it off.</p><div class="f2">' +
           num('streakN', 'Streak: correct in a row', 'How many right answers in a row count as a streak.') +
           num('streakPts', 'Streak bonus (per student)', 'Goes to the student’s class each time they hit a streak.') +
           num('achdusPts', 'Achdus bonus', 'The whole class got it right.') +
           num('allAnsweredPts', 'Everyone answered', 'Every student in the class held up a card.') +
           num('roundWinPts', 'Top class of the round', 'Highest % correct this question.') +
           '</div></div>' +
-          '<div class="panel"><h3>New questions start with</h3><div class="f2">' + num('defPoints', 'Points') +
-          '<div><label for="s_mode">Marking</label><select id="s_mode">' + A.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (s.defMode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div></div></div>' +
-          '<div class="panel"><h3>Scanning</h3>' +
-          '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned (turning the card afterwards changes nothing)</label>' +
-          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.showNames ? ' checked' : '') + '> Show who has answered on the projector</label></div>' +
           '</div><div class="stack">' +
-          '<div class="panel"><h3>Behaviour points</h3><p class="small muted">Quick buttons for giving or taking points during the game.</p><div class="list" id="beh"></div><button class="btn sm ghost" id="addBeh" style="margin-top:10px">Add a button</button></div>' +
-          (A.cloud ? '<div class="panel"><h3>Account</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>. This account is the principal of <b dir="auto">' + esc(A.school.name || '') + '</b>.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' : '') +
-          '<div class="panel"><h3>Phones, screens and who controls what</h3><p class="small muted" style="margin:0">' + (A.cloud ? 'Teachers open the scanner link from the Home page — no account needed.' : 'Share this page with your teachers from the Share menu so they can sign in and scan.') + ' Your account is the only one that can start a game, finish a round, reveal answers, give points or move on. Everyone else can scan and watch the screen.</p></div>' +
+          '<div class="panel"><div class="eyebrow">School</div><h3>Name</h3><label for="s_school">School name (printed on the cards)</label><input id="s_school" data-t="school" dir="auto" value="' + esc(s.school) + '"></div>' +
+          '<div class="panel"><div class="eyebrow">Points</div><h3>Behaviour buttons</h3><p class="small muted">Quick buttons for giving or taking points during the game.</p><div class="list" id="beh"></div><button class="btn sm ghost" id="addBeh" style="margin-top:10px">Add a button</button></div>' +
+          '<div class="panel"><div class="eyebrow">Questions</div><h3>New questions start with</h3><div class="f2">' + num('defPoints', 'Points') +
+          '<div><label for="s_mode">Marking</label><select id="s_mode">' + A.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (s.defMode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div></div></div>' +
+          '<div class="panel"><div class="eyebrow">Game</div><h3>Scanning & screen</h3>' +
+          '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned</label>' +
+          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.showNames ? ' checked' : '') + '> Show who has answered on the projector</label>' +
+          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_top" style="width:auto;min-height:0"' + (s.showTop ? ' checked' : '') + '> Show the top 5 students at the end of a game</label></div>' +
+          (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>Principal account</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' : '') +
           '</div></div>';
         function drawBeh() {
           var b = $('#beh', el); b.innerHTML = '';
@@ -404,15 +445,35 @@
         }
         drawBeh();
         $('#addBeh', el).onclick = function () { s.behaviors.push({ label: 'New', pts: 5 }); persist(); drawBeh(); };
+        $('#pals', el).onclick = function (e) {
+          var b = e.target.closest('[data-p]'); if (!b) return;
+          s.palette = b.dataset.p; if (s.palette === 'custom') s.custom = cust;
+          $$('.pal', el).forEach(function (x) { x.classList.toggle('on', x === b); });
+          $('#custom', el).hidden = s.palette !== 'custom';
+          Theme.apply(s); persist();
+        };
+        ['b1', 'b2', 'acc'].forEach(function (k) { $('#c_' + k, el).oninput = function (e) { cust[k] = e.target.value; s.custom = cust; s.palette = 'custom'; Theme.apply(s); persist(); }; });
+        $('#mode', el).onclick = function (e) { var b = e.target.closest('[data-m]'); if (!b) return; Theme.setMode(b.dataset.m); $$('#mode button', el).forEach(function (x) { x.classList.toggle('on', x === b); }); };
+        $('#snd', el).onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; Snd.set(b.dataset.v === '1'); $$('#snd button', el).forEach(function (x) { x.classList.toggle('on', x === b); }); if (Snd.on) setTimeout(function () { Snd.play('reveal'); }, 50); };
+        el.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-font]'); if (!b) return;
+          var kind = b.dataset.font;
+          A.fontDialog(kind, kind === 'he' ? s.fontHe : s.fontEn, function (n) {
+            if (kind === 'he') s.fontHe = n; else s.fontEn = n;
+            persist();
+            var row = el.querySelector('[data-font="' + kind + '"]').closest('.fontrow'); row.outerHTML = fontRow(kind);
+          });
+        });
         el.addEventListener('input', function (e) {
           var k = e.target.dataset.k, tk = e.target.dataset.t;
           if (k) { s[k] = Math.max(0, parseInt(e.target.value, 10) || 0); persist(); }
           if (tk) { s[tk] = e.target.value; persist(); }
         });
         $('#s_mode', el).onchange = function (e) { s.defMode = e.target.value; persist(); };
-        if ($('#signout', el)) $('#signout', el).onclick = function () { A.confirm('Sign out on this device?', 'Sign out', A.signOut); };
         $('#s_lock', el).onchange = function (e) { s.lockFirst = e.target.checked; persist(); };
         $('#s_names', el).onchange = function (e) { s.showNames = e.target.checked; persist(); };
+        $('#s_top', el).onchange = function (e) { s.showTop = e.target.checked; persist(); };
+        if ($('#signout', el)) $('#signout', el).onclick = function () { A.confirm('Sign out on this device?', 'Sign out', A.signOut); };
       },
       leave: function () { offAll(subs); clearTimeout(t); if (dirty) { dirty = false; A.save('config/settings', A.clone(s)); } }
     };

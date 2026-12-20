@@ -5,7 +5,7 @@
   var LET = ['א', 'ב', 'ג', 'ד'];
   var COLORS = ['#2b57d9', '#e5395a', '#f0a00a', '#0d9e9b', '#7a3fd1', '#ff7a1a', '#c2185b', '#1c8fd6', '#8d5a2b', '#5b6b00'];
   var DEFAULTS = {
-    title: 'Ufaratzta', school: '',
+    title: 'GishmaCard', school: '', palette: 'royal', fontHe: 'Frank Ruhl Libre', fontEn: 'Nunito', showTop: true,
     defPoints: 100, defMode: 'percent',
     streakN: 3, streakPts: 5, achdusPts: 20, allAnsweredPts: 5, roundWinPts: 10,
     lockFirst: false, showNames: true,
@@ -42,6 +42,40 @@
     S: { settings: clone(DEFAULTS), classes: [], quizzes: [], games: [], live: null, ready: {} },
     G: { gid: null, game: null, results: null, scans: [], gr: null },
     views: {}, cur: null, ev: {}
+  };
+
+  /* the GishmaCard wordmark: the ק / C is shared by both words and sits on a little card */
+  App.wm = function (lang, style) {
+    var st = style ? ' style="' + style + '"' : '';
+    return lang === 'en'
+      ? '<span class="wm eng" dir="ltr"' + st + '><span>Gishma</span><span class="k">C</span><span class="c2">ard</span></span>'
+      : '<span class="wm heb" dir="rtl"' + st + '><span>געשמא</span><span class="k">ק</span><span class="c2">ארד</span></span>';
+  };
+  App.fan = function (cls) { return '<span class="fan ' + (cls || '') + '" aria-hidden="true"><i>ד</i><i>ג</i><i>ב</i><i>א</i></span>'; };
+
+  /* question pictures: shrunk in the browser and kept as their own small documents */
+  var imgCache = {};
+  App.saveImage = function (file) {
+    return new Promise(function (res, rej) {
+      var u = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        var max = 1100, sc = Math.min(1, max / Math.max(im.width, im.height)), w = Math.round(im.width * sc), h = Math.round(im.height * sc);
+        var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        var ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(im, 0, 0, w, h);
+        var q = 0.82, data = cv.toDataURL('image/jpeg', q);
+        while (data.length > 700000 && q > 0.4) { q -= 0.1; data = cv.toDataURL('image/jpeg', q); }
+        URL.revokeObjectURL(u);
+        var id = App.newId(); imgCache[id] = data;
+        App.save('images/' + id, { data: data, w: w, h: h, created: Date.now() }).then(function () { res(id); }, rej);
+      };
+      im.onerror = function () { rej(new Error('Not a picture')); };
+      im.src = u;
+    });
+  };
+  App.image = function (id) {
+    if (!id) return Promise.resolve(null);
+    if (imgCache[id]) return Promise.resolve(imgCache[id]);
+    return App.db.doc('images/' + id).get().then(function (s) { var d = s.exists ? (s.data() || {}).data : null; if (d && /^data:image\/(jpeg|png|webp);base64,/.test(d)) imgCache[id] = d; else d = null; return d; }).catch(function () { return null; });
   };
 
   App.on = function (k, f) { (App.ev[k] = App.ev[k] || []).push(f); return function () { App.ev[k] = App.ev[k].filter(function (x) { return x !== f; }); }; };
@@ -182,13 +216,13 @@
 
   function renderHeader() {
     var s = App.settings();
-    $('#brandTitle').textContent = s.title || 'Ufaratzta';
-    $('#brandSchool').textContent = s.school || 'Class card game';
+    var pill = $('#schoolPill'); pill.textContent = s.school || ''; pill.hidden = !s.school;
+    if (window.Theme) Theme.apply(s);
     var tabs = App.owner
       ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
       : [['scan', 'Scanner'], ['screen', 'Screen']];
     $('.tabs').innerHTML = tabs.map(function (t) { return '<a href="#' + t[0] + '"' + (App.cur === t[0] ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('');
-    document.title = (s.title || 'Ufaratzta') + (s.school ? ' · ' + s.school : '');
+    document.title = 'GishmaCard' + (s.school ? ' · ' + s.school : '');
     $('#modeLine').textContent = App.local ? (App.inClaude() ? 'Saved on this device only. Open it from your Claude account to share it between phones and the projector.' : 'Saved on this device only — this site isn’t connected to its database yet.') : (App.owner ? '' : 'You can scan cards. The principal runs the game and finishes each round.');
     $('#modeLine').hidden = !$('#modeLine').textContent;
   }
@@ -203,7 +237,7 @@
 
   async function start() {
     var main = $('main');
-    main.innerHTML = '<div class="loading"><div class="blocks" aria-hidden="true"><i>א</i><i>ב</i><i>ג</i></div><p class="muted" id="bootMsg">Connecting…</p><button class="btn ghost" id="bootLocal" hidden>Use this device only</button></div>';
+    main.innerHTML = '<div class="loading">' + App.fan('big float') + '<p class="muted" id="bootMsg">Connecting…</p><button class="btn ghost" id="bootLocal" hidden>Use this device only</button></div>';
     var c = window.claude, db = null;
     if (c && c.use) {
       var lateBtn = setTimeout(function () { var b = $('#bootLocal'); if (b) { b.hidden = false; $('#bootMsg').textContent = 'Still connecting to shared storage…'; } }, 6000);
@@ -258,7 +292,7 @@
     $('#reload').onclick = function () { location.reload(); };
   }
   function shell(main, inner) {
-    main.innerHTML = '<section class="hero"><div>' + inner + '</div><div aria-hidden="true" style="display:grid;place-items:center"><div class="lobby"><div class="blocks"><i>א</i><i>ב</i><i>ג</i><i style="background:var(--a3)">ד</i></div></div></div></section>';
+    main.innerHTML = '<section class="hero"><div>' + App.wm('he') + '<div style="margin:6px 0 18px">' + App.wm('en', 'font-size:clamp(20px,2.4vw,30px)') + '</div>' + inner + '</div><div aria-hidden="true" style="display:grid;place-items:center">' + App.fan('big float') + '</div></section>';
   }
   function welcome(main, msg) {
     return new Promise(function (resolve) {

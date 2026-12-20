@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var A = window.App, $ = A.$, $$ = A.$$, esc = A.esc, LET = A.LET;
-  var COLORS = ['#2b57d9', '#e5395a', '#f0a00a', '#0d9e9b'];
+  var COLORS = ['#2F6BFF', '#F43F5E', '#F59E0B', '#10B981'];
   var worker = null, wReady = null, reqId = 0, pending = {};
 
   function getWorker() {
@@ -193,7 +193,7 @@
         if (!G0 || G0.status !== 'live') { st.innerHTML = '<span class="pill wait">No game running</span> <span class="small muted">Scans are for testing cards</span>'; ctl.innerHTML = A.owner ? '<a class="btn sm" href="#play">Start a game</a>' : ''; }
         else {
           var Q = G0.questions[G0.q] || {};
-          st.innerHTML = '<span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + (G0.phase === 'open' ? '● Scanning open' : A.phaseName(G0.phase)) + '</span> <b>' + (G0.phase === 'lobby' ? 'Get ready' : 'Q' + (G0.q + 1) + '/' + G0.questions.length) + '</b>' +
+          st.innerHTML = '<span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + (G0.phase === 'open' ? 'Scanning open' : A.phaseName(G0.phase)) + '</span> <b>' + (G0.phase === 'lobby' ? 'Get ready' : 'Q' + (G0.q + 1) + '/' + G0.questions.length) + '</b>' +
             (G0.phase !== 'lobby' ? ' <span class="small muted" dir="auto">' + esc((Q.text || '').slice(0, 60)) + '</span>' : '');
           if (A.owner) {
             var act = A.nextAction(G0);
