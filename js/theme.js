@@ -90,6 +90,12 @@
       case 'board':   // swoosh and a happy xylophone run
         noise(t, 0.35, 0.1, 'bandpass', 3000, 400, 0.7);
         [N.C5, N.D5, N.E5, N.G5, N.A5, N.C6].forEach(function (f, k) { xylo(f, t + 0.18 + k * 0.06, 0.16); }); bell(N.E6, t + 0.6, 0.08); break;
+      case 'fire':    // someone's on a streak: a fiery whoosh up, a crackle, and a bright three-note "yeah!"
+        noise(t, 0.55, 0.14, 'bandpass', 300, 5000, 0.9); noise(t + 0.1, 0.5, 0.05, 'highpass', 4000);
+        for (var j = 0; j < 7; j++) noise(t + 0.15 + j * 0.06 + Math.random() * 0.03, 0.025, 0.06, 'highpass', 3000);
+        tone(220, t, 0.5, 'sawtooth', 0.04, 880);
+        [N.E5, N.G5, N.C6].forEach(function (f, k) { tone(f, t + 0.5 + k * 0.1, 0.22, 'square', 0.05); tone(f, t + 0.5 + k * 0.1, 0.3, 'triangle', 0.1); });
+        bell(N.G6, t + 0.82, 0.07); break;
       case 'spin': tone(900 + Math.random() * 300, t, 0.04, 'square', 0.04); break;
       case 'ding': bell(N.C6, t, 0.2); bell(N.G6, t + 0.08, 0.1); break;
       case 'fanfare': // the winners: trumpet-ish fanfare with sparkles

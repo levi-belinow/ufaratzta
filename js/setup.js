@@ -29,7 +29,7 @@
             '<h1>' + (live ? A.esc(live.title) : 'One card. Every kid. The whole school.') + '</h1>' +
             '<p>' + (live ? 'Question ' + (live.q + 1) + ' of ' + live.questions.length + ' — ' + A.phaseName(live.phase) + '.' : 'Students hold up their card with their answer — <bdi>א</bdi>, <bdi>ב</bdi>, <bdi>ג</bdi> or <bdi>ד</bdi> — on top. Teachers scan the room, and points go to each class.') + '</p>' +
             (live ? '<div class="rowx"><a class="btn gold big" href="#play">▶ Continue the game</a><button class="btn white big" id="newGame">＋ Start a new game</button></div><div class="rowx" style="margin-top:10px"><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>'
-              : '<div class="rowx"><a class="btn gold big" href="#play">Start a game</a><button class="btn white big" id="impQuizHome">⇪ Import a quiz</button><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>') +
+              : '<div class="rowx"><a class="btn gold big" href="#play">Start a game</a><button class="btn white big" id="quickHome">⚡ Quick game</button></div><div class="rowx" style="margin-top:10px"><button class="btn glass" id="impQuizHome">⇪ Import a quiz</button><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>') +
             (live ? '' : '<div class="progress" aria-label="Setup progress"><i style="width:' + (doneN * 25) + '%"></i></div>') +
             '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:250px;transform:rotate(-5deg)"></canvas></div></section>' +
             '<div class="steps">' + steps.map(function (x, i) {
@@ -51,6 +51,7 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           if ($('#newGame', el)) $('#newGame', el).onclick = A.newGame;
+          if ($('#quickHome', el)) $('#quickHome', el).onclick = A.quickGame;
           if ($('#impQuizHome', el)) $('#impQuizHome', el).onclick = function () { A.importQuiz(function (id) { A.pendingQuiz = id; A.go('play'); }); };
           var cv = $('#heroCard', el);
           if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe, color: s.cardColor !== false });

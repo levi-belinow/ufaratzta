@@ -191,7 +191,7 @@
   function tapHint(show) {
     var el = document.getElementById('mtap');
     if (!show) { if (el) { el.classList.add('out'); setTimeout(function () { el.remove(); }, 300); } return; }
-    if (el || !document.body) return;
+    if (el || !document.body || document.body.dataset.view === 'screen') return;   // the projector has its own "click anywhere" hint
     el = document.createElement('button'); el.type = 'button'; el.id = 'mtap'; el.className = 'mtap';
     el.innerHTML = '<span aria-hidden="true">🔊</span> Tap to turn on the music';
     el.onclick = function () { unlock(); };
