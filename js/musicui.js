@@ -99,9 +99,11 @@
       '<div class="spread" style="gap:12px;flex-wrap:wrap"><div class="seg" id="mon"><button data-v="1">Music on</button><button data-v="0">Music off</button></div>' +
       '<label class="rowx" style="margin:0;color:var(--ink);font-weight:700">Volume <input type="range" id="mvol" min="0" max="1" step="0.05" style="width:160px;min-height:0"></label>' +
       '<label class="chk" style="margin:0"><input type="checkbox" id="mauto"><span>Play the opening music when the site opens</span></label></div>' +
+      '<h3 style="margin-top:18px">🎨 Music style for the whole game</h3><p class="small muted" style="margin:-4px 0 10px">Each style has its own tune for every part of the game. Tap ▶ to listen.</p><div class="dstyles" id="mstyles"></div>' +
+      '<h3 style="margin-top:18px">Your own songs</h3>' +
       '<div id="mdrop"></div><p class="small muted" id="mmsg" style="margin:6px 0 0"></p>' +
-      '<h3 style="margin-top:16px">Songs</h3><div class="list" id="mlist"></div>' +
-      '<h3 style="margin-top:18px">What plays when</h3><div class="stack" id="mslots"></div>' +
+      '<div class="list" id="mlist" style="margin-top:8px"></div>' +
+      '<h3 style="margin-top:18px">What plays when <span class="small muted" style="font-weight:600">— mix and match</span></h3><div class="stack" id="mslots"></div>' +
       '<div class="msavebar rowx" id="mfoot"></div>', function (b, close) {
       box = b; closeNow = close;
       box.classList.add('wide');
@@ -117,17 +119,29 @@
       footer(); draw();
     }, guard);
 
-    function draw(fromEvent) {
+    function draw(fromEvent, force) {
       Music.list().then(function (ls) {
         if (!box || !box.isConnected) return;
         var sig = ls.map(function (t) { return t.id + t.where + (t.notHere ? 'r' : ''); }).join();
-        if (fromEvent && sig === lastSig) return;   // nothing new: don't disturb what you're editing
+        if (fromEvent && !force && sig === lastSig) return;   // nothing new: don't disturb what you're editing
         lastSig = sig;
         cleanups.forEach(function (f) { f(); }); cleanups = [];
-        var mine = ls.filter(function (t) { return !t.builtin; });
-        $('#mlist', box).innerHTML = ls.map(function (t) {
+        var mine = ls.filter(function (t) { return !t.builtin; }), built = ls.filter(function (t) { return t.builtin; });
+        // the style cards
+        var cur = Tunes.styleOf(draft.slots || {});
+        $('#mstyles', box).innerHTML = Tunes.styles.map(function (st) {
+          return '<div class="dstyle' + (st.id === cur ? ' on' : '') + '"><button type="button" class="dpick" data-ds="' + st.id + '"><span class="mi" aria-hidden="true">' + st.icon + '</span><b>' + esc(st.name) + '</b><span class="small">' + esc(st.desc) + '</span>' + (st.id === cur ? '<span class="dck" aria-hidden="true">✓</span>' : '') + '</button><button type="button" class="dplay" data-dp="' + st.id + '" aria-label="Listen to ' + esc(st.name) + '">▶</button></div>';
+        }).join('') + (cur ? '' : '<p class="small muted" style="grid-column:1/-1;margin:2px 0 0">🎛️ Right now it’s your own mix — pick a style to use one for everything.</p>');
+        $$('[data-ds]', box).forEach(function (b) { b.onclick = function () { draft.slots = b.dataset.ds === 'classic' ? {} : Tunes.styleSlots(b.dataset.ds); touch(); draw(true, true); }; });
+        $$('[data-dp]', box).forEach(function (b) { b.onclick = function () {
+          if (b.dataset.on) { Music.stop(); b.dataset.on = ''; b.textContent = '▶'; return; }
+          $$('[data-dp]', box).forEach(function (x) { x.dataset.on = ''; x.textContent = '▶'; });
+          var st = Tunes.styles.find(function (x) { return x.id === b.dataset.dp; }), id = 'bi:' + st.ids[0], t = built.find(function (x) { return x.id === id; });
+          b.textContent = '…'; Music.preview(id, 0, 0, t ? t.name : st.name).then(function () { b.dataset.on = '1'; b.textContent = '■'; });
+        }; });
+        $('#mlist', box).innerHTML = mine.map(function (t) {
           return '<div class="item"><span class="mic' + (t.builtin ? ' bi' : '') + '" aria-hidden="true">' + (t.builtin ? '★' : '♫') + '</span><div class="grow"><b dir="auto">' + esc(t.name) + '</b>' + (t.builtin ? ' <span class="pill" style="font-size:11px">built-in</span>' : '<div class="small muted mwhere" data-st="' + t.id + '">' + whereText(t) + '</div>') + '</div><span class="small muted">' + mmss(t.duration) + '</span><button class="btn sm ghost" data-pl="' + t.id + '" aria-label="Listen">▶</button>' + (t.builtin ? '<span style="width:32px"></span>' : '<button class="x" data-del="' + t.id + '" aria-label="Delete song">✕</button>') + '</div>';
-        }).join('') + (mine.length ? '' : '<p class="small muted" style="margin:6px 0 0">Drop your own songs above to use them instead.</p>');
+        }).join('') + (mine.length ? '' : '<p class="small muted" style="margin:6px 0 0">No songs of your own yet — the styles above are built in.</p>');
         $$('[data-pl]', box).forEach(function (bt) { bt.onclick = function () { if (bt.dataset.on) { Music.stop(); bt.dataset.on = ''; bt.textContent = '▶'; return; } var t = ls.find(function (x) { return x.id === bt.dataset.pl; }); bt.textContent = '…'; Music.preview(t.id, 0, 0, t.name).then(function () { bt.dataset.on = '1'; bt.textContent = '■'; }); }; });
         $$('[data-del]', box).forEach(function (bt) { bt.onclick = function () { var t = ls.find(function (x) { return x.id === bt.dataset.del; }); A.confirm('Delete “' + t.name + '”' + (shared && t.where === 'school' ? ' from all your devices?' : ' from this device?'), 'Delete', function () { Object.keys(draft.slots).forEach(function (k) { if (draft.slots[k] && draft.slots[k].id === t.id) delete draft.slots[k]; }); Music.remove(t.id).then(function () { saved = JSON.stringify(Object.assign(JSON.parse(saved), { slots: Music.cfg().slots })); draw(); touch(); }); }); }; });
         var sb = $('#mslots', box); sb.innerHTML = '';
@@ -135,7 +149,8 @@
           var sl = Music.slotIn(draft, S[0]) || {}, row = document.createElement('div'); row.className = 'mslot';
           row.innerHTML = '<div class="spread" style="gap:10px;flex-wrap:wrap"><div><b>' + S[1] + '</b><div class="small muted">' + S[2] + '</div></div><select style="width:auto;min-width:220px;max-width:100%">' +
             '<option value="">— Silence —</option>' + (S[0] !== 'welcome' ? '<option value="keep"' + (sl.id === 'keep' ? ' selected' : '') + '>Keep the music that’s playing</option>' : '') +
-            ls.map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>' + (t.builtin ? '★ ' : '♫ ') + esc(t.name) + '</option>'; }).join('') + '</select></div><div class="seg-ed"></div>';
+            Tunes.styles.map(function (st) { return '<optgroup label="' + st.icon + ' ' + esc(st.name) + '">' + built.filter(function (t) { return t.style === st.id; }).map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>'; }).join('') +
+            (mine.length ? '<optgroup label="♫ Your songs">' + mine.map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>' : '') + '</select></div><div class="seg-ed"></div>';
           row.querySelector('select').onchange = function (e) { var v = e.target.value, tt = ls.find(function (x) { return x.id === v; }); draft.slots[S[0]] = v ? { id: v, start: 0, end: 0, once: !!(tt && tt.loop === false) } : null; touch(); draw(); };
           sb.appendChild(row);
           var tr = ls.find(function (t) { return t.id === sl.id; });
@@ -150,9 +165,29 @@
     }
   };
 
+  /* the five styles as a row of buttons — tap one and the whole game uses it (saved right away) */
+  A.musicStyles = function (compact) {
+    if (!window.Tunes || !Tunes.styles) return '';
+    var cur = Music.style();
+    return '<div class="mstyles' + (compact ? ' compact' : '') + '" role="group" aria-label="Music style">' + Tunes.styles.map(function (st) {
+      return '<button type="button" class="mstyle' + (st.id === cur ? ' on' : '') + '" data-mstyle="' + st.id + '" aria-pressed="' + (st.id === cur) + '"><span class="mi" aria-hidden="true">' + st.icon + '</span><b>' + esc(st.name) + '</b>' + (compact ? '' : '<span class="small">' + esc(st.desc) + '</span>') + '</button>';
+    }).join('') + (cur ? '' : '<span class="mstyle mix on"><span class="mi" aria-hidden="true">🎛️</span><b>Your mix</b></span>') + '</div>';
+  };
+  A.bindMusicStyles = function (root) {
+    $$('[data-mstyle]', root).forEach(function (b) {
+      b.onclick = function () {
+        var st = Tunes.styles.find(function (x) { return x.id === b.dataset.mstyle; });
+        $$('[data-mstyle]', root).forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+        var mix = root.querySelector('.mstyle.mix'); if (mix) mix.remove();
+        Music.setStyle(st.id).then(function () { A.note(st.icon + ' ' + st.name + ' music for the whole game'); }, function () { A.note('Couldn’t save — check the internet'); });
+      };
+    });
+  };
+  A.styleName = function () { var id = window.Tunes && Music.style(), st = id && Tunes.styles.find(function (x) { return x.id === id; }); return st ? st.icon + ' ' + st.name : '🎛️ Your mix'; };
+
   A.musicPanel = function () {
     var n = Music.SLOTS.filter(function (S) { var sl = Music.slot(S[0]); return sl && sl.id && sl.id !== 'keep'; }).length;
-    return '<div class="panel"><div class="eyebrow">Fun</div><h3>🎵 Music</h3><p class="small muted">Drop in songs and choose what plays when the site opens, during questions, on the leaderboard and for the winners — even just the part of a song you like.' + (Music.shared() ? ' Saved for all your devices.' : '') + '</p>' +
-      '<div class="rowx"><button class="btn" id="musicBtn">Choose the music</button><span class="small muted">' + (n ? n + ' parts of the game have music' : 'Music is off for every part') + '</span></div></div>';
+    return '<div class="panel"><div class="eyebrow">Fun</div><h3>🎵 Music</h3><p class="small muted">Five styles, each with a tune for every part of the game — or drop in your own songs and choose exactly what plays when.' + (Music.shared() ? ' Saved for all your devices.' : '') + '</p>' +
+      A.musicStyles(true) + '<div class="rowx" style="margin-top:10px"><button class="btn" id="musicBtn">All music settings</button><span class="small muted">' + (n ? n + ' parts of the game have music' : 'Music is off for every part') + '</span></div></div>';
   };
 })();

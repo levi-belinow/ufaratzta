@@ -374,6 +374,7 @@
             '<div class="f2"><div><label for="gbe">Leaderboard on the screen</label><select id="gbe">' +
             [[1, 'After every question'], [3, 'Every 3 questions'], [5, 'Every 5 questions'], [10, 'Every 10 questions'], [20, 'Every 20 questions'], [0, 'Only at the end']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === be ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
             '<div><label>Student names on the projector</label><div class="seg" id="ganon"><button type="button" data-v="1"' + (anon ? ' class="on"' : '') + '>Anonymous</button><button type="button" data-v="0"' + (!anon ? ' class="on"' : '') + '>Show who answered</button></div><div class="small muted" id="ganonh">' + anonHelp(anon) + '</div></div></div>' +
+            (A.musicStyles ? '<div class="gmusic"><div class="spread"><label style="margin:0">🎵 Music</label><button type="button" class="btn sm ghost" id="gmusicmore">More music settings</button></div>' + A.musicStyles(true) + '</div>' : '') +
             '<details class="prizes"' + (pz.some(Boolean) ? ' open' : '') + '><summary><span class="pz-ic" aria-hidden="true">🏆</span><span><b>Prizes</b> <span class="muted">(optional)</span><span class="small muted" style="display:block">What the winning classes get — shown on the screen and printed on the certificates.</span></span></summary>' +
             '<div class="stack" id="gpz" style="margin-top:10px">' + pz.map(prizeRow).join('') + '</div><button type="button" class="btn sm ghost" id="gpzadd" style="margin-top:8px">Add a place</button></details></div>';
         }
@@ -464,6 +465,7 @@
           };
           bindOptions();
           bindRecent();
+          if (A.bindMusicStyles) A.bindMusicStyles(el); if ($('#gmusicmore', el)) $('#gmusicmore', el).onclick = function () { A.musicDialog(); };
         }
         /* fewer than 3 tiebreak questions: offer to add some before starting */
         function tbAsk(quiz, n, startIt) {
@@ -527,6 +529,7 @@
             '</div><div class="stack">' +
             '<div class="panel"><div class="spread"><h3 style="margin:0">Scoreboard</h3><span class="small muted">Tap a class to give or take points</span></div><div class="list" style="margin-top:10px">' +
             ranked(G0).map(function (c, i) { return '<button class="team" data-c="' + esc(c.id) + '" style="border:0;cursor:pointer;text-align:start;color:inherit;font:inherit"><span class="rk muted">' + (i + 1) + '</span><span><span class="dot" style="background:' + esc(c.color) + '"></span> <b dir="auto">' + esc(c.name) + '</b></span><span class="pts">' + (G0.totals[c.id] || 0) + '</span><span class="chip plus" style="min-height:32px;padding:4px 10px">±</span></button>'; }).join('') + '</div></div>' +
+            (A.musicStyles ? '<div class="panel"><div class="spread"><h3 style="margin:0">🎵 Music</h3><button class="btn sm ghost" id="lmusic">More</button></div><div style="margin-top:10px">' + A.musicStyles(true) + '</div></div>' : '') +
             '<div class="panel"><div class="spread"><h3 style="margin:0">Pick a student</h3><div class="rowx"><select id="pkc" style="width:auto"><option value="">All classes</option>' + G0.classes.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select><button class="btn sm" id="pkgo">Pick</button></div></div>' +
             (G0.pick && G0.roster[G0.pick.card] ? '<div class="picked" style="margin-top:10px"><span class="small muted">Last pick</span><bdi>' + esc(G0.roster[G0.pick.card][0]) + '</bdi><span class="small muted">· <bdi>' + esc(cls(G0, G0.roster[G0.pick.card][1]).name) + '</bdi></span></div>' : '<p class="small muted" style="margin:8px 0 0">Spins the names on the projector and lands on one student.</p>') + '</div>' +
             '<div class="panel"><h3>Bonuses & behaviour</h3><div class="list log">' + ((G0.log || []).slice().reverse().slice(0, 40).map(function (e) {
@@ -539,6 +542,7 @@
           if ($('#abMode', el)) $('#abMode', el).onclick = function () { A.run(this, function () { return H.setAuto(!auto(G0)); }); };
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
+          if (A.bindMusicStyles) A.bindMusicStyles(el); if ($('#lmusic', el)) $('#lmusic', el).onclick = function () { A.musicDialog(); };
           $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = A.invite;
           $('#lmore', el).onclick = function () {   // phones: the same buttons, in a sheet from the bottom
             var sh = document.createElement('div'); sh.className = 'sheet';

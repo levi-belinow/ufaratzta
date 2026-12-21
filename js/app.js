@@ -338,6 +338,7 @@
     var tabs = App.owner
       ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['say', 'Pesukim'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
       : [['scan', 'Scanner'], ['screen', 'Screen'], ['say', 'Pesukim']];
+    var hm = $('#hmusic'); if (hm) { hm.hidden = !App.owner; hm.onclick = function () { if (App.musicDialog) App.musicDialog(); }; }
     $('.tabs').innerHTML = tabs.map(function (t) { return '<a href="#' + t[0] + '"' + (App.cur === t[0] ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('');
     renderDock();
     document.title = 'GishmaCard' + (s.school ? ' · ' + s.school : '');

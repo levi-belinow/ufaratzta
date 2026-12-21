@@ -26,8 +26,8 @@
           var hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
           var tile = function (k, ic, t, d, cls, href) { return '<a class="mtile ' + (cls || '') + '" ' + (href ? 'href="#' + href + '"' : 'href="#home" data-go="' + k + '"') + '><span class="mi" aria-hidden="true">' + ic + '</span><b>' + t + '</b><span>' + d + '</span></a>'; };
           var mtiles = live
-            ? [tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('newgame', '＋', 'New game', 'End or keep this one'), tile('', '❓', 'Quizzes', A.S.quizzes.length + ' ready', '', 'quizzes'), tile('', '👥', 'Classes', st.length + ' students', '', 'classes')]
-            : [tile('quick', '⚡', 'Quick game', 'Every class, your usual settings — tap and play', 'wide gold'), tile('', '▶', 'Start a game', 'Choose quiz & classes', '', 'play'), tile('imp', '⇪', 'Import a quiz', 'Excel, Word or CSV'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('', '👥', 'Classes', st.length ? st.length + ' students' : 'Add your students', '', 'classes')];
+            ? [tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('music', '🎵', 'Music', A.styleName ? A.styleName() : 'Styles & songs'), tile('newgame', '＋', 'New game', 'End or keep this one'), tile('', '❓', 'Quizzes', A.S.quizzes.length + ' ready', '', 'quizzes'), tile('', '👥', 'Classes', st.length + ' students', '', 'classes')]
+            : [tile('quick', '⚡', 'Quick game', 'Every class, your usual settings — tap and play', 'wide gold'), tile('', '▶', 'Start a game', 'Choose quiz & classes', '', 'play'), tile('imp', '⇪', 'Import a quiz', 'Excel, Word or CSV'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('music', '🎵', 'Music', A.styleName ? A.styleName() : 'Styles & songs'), tile('', '👥', 'Classes', st.length ? st.length + ' students' : 'Add your students', '', 'classes')];
           var mhome = '<div class="mhome"><div class="mhello"><b>' + hello + '</b>' + (s.school ? '<span dir="auto">' + esc(s.school) + '</span>' : '') + '</div>' +
             (live ? '<a class="mlive" href="#play"><span class="pill live">Live</span><b dir="auto">' + esc(live.title) + '</b><span class="small">Question ' + (live.q + 1) + ' of ' + live.questions.length + ' · ' + A.phaseName(live.phase) + '</span><span class="btn gold big">▶ Continue the game</span></a>' : '') +
             '<div class="mgrid">' + mtiles.join('') + (A.cloud ? tile('invite', '👥', 'Invite teachers', 'Send the scanner link', 'wide soft') : '') + '</div>' +
@@ -49,6 +49,7 @@
               '<p class="small muted" style="margin-top:12px">For the projector computer: <a href="' + esc(A.link('screen')) + '">screen link</a> · <button class="btn sm ghost" id="scopy">Copy</button></p></div>' +
               '<div style="display:grid;place-items:center;gap:6px"><div id="tqr" style="width:170px;height:170px;background:#fff;border-radius:16px;padding:8px;box-shadow:var(--shadow)" aria-label="QR code for the teacher link"></div><span class="small muted">Teachers can scan this with their camera</span></div></div></div>' : '') +
             '<a class="panel saypanel" href="#say"><span class="ic" aria-hidden="true">📜</span><span class="grow"><b>Pesukim &amp; Brachos</b><span class="small muted" style="display:block">The <span dir="rtl">י״ב פסוקים</span>, Shehakol, Mezonos, Al HaMichya and Borei Nefashos — big letters with nekudos, to say together on the projector.</span></span><span class="btn sm gold">Open</span></a>' +
+            (A.musicStyles ? '<div class="panel musicrow"><div class="spread"><div><b>🎵 Music</b> <span class="small muted">— one tap picks the style for the whole game</span></div><button class="btn sm ghost" data-go="music">All music settings</button></div>' + A.musicStyles(true) + '</div>' : '') +
             '<div class="grid" style="margin-top:18px">' +
             '<div class="panel"><div class="eyebrow">How it works</div><h3>Three screens, one game</h3><p class="small muted" style="margin:0">The projector computer shows the <b>Screen</b>. Teachers use the <b>Scanner</b> on their phones. Only your account can finish a round, reveal the answer, give points or move on.</p></div>' +
             '<div class="panel"><div class="eyebrow">Tips</div><h3>For a clean scan</h3><p class="small muted" style="margin:0">Cards flat and still, fingers on the white edge. Stand 2 to 5 metres away and sweep slowly. Every scan adds to the round, so go again to catch anyone missed.</p></div>' +
@@ -61,10 +62,11 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           if ($('#newGame', el)) $('#newGame', el).onclick = A.newGame;
+          if (A.bindMusicStyles) A.bindMusicStyles(el);
           $$('[data-go]', el).forEach(function (a) {
             a.onclick = function (e) {
               e.preventDefault(); var k = a.dataset.go;
-              if (k === 'quick') A.quickGame(); else if (k === 'newgame') A.newGame(); else if (k === 'invite') A.invite();
+              if (k === 'quick') A.quickGame(); else if (k === 'newgame') A.newGame(); else if (k === 'invite') A.invite(); else if (k === 'music') A.musicDialog();
               else if (k === 'imp') A.importQuiz(function (id) { A.pendingQuiz = id; A.go('play'); });
             };
           });
@@ -554,6 +556,7 @@
         $('#s_names', el).onchange = function (e) { s.anon = e.target.checked; persist(); };
         $('#s_top', el).onchange = function (e) { s.showTop = e.target.checked; persist(); };
         $('#musicBtn', el).onclick = function () { A.musicDialog(); };
+        A.bindMusicStyles(el);
         if ($('#signout', el)) $('#signout', el).onclick = function () { A.confirm('Sign out on this device?', 'Sign out', A.signOut); };
       },
       leave: function () { offAll(subs); clearTimeout(t); if (dirty) { dirty = false; A.save('config/settings', A.clone(s)); } }

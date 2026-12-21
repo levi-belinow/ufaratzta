@@ -173,7 +173,20 @@
     var once = onceFor === name; onceFor = null;
     list().then(function (ls) { var t = ls.find(function (x) { return x.id === sl.id; }); if (!t) return stop(); if (wanted === name) play(Object.assign({ name: t.name }, sl), !(once || sl.once || t.loop === false)); });
   }
-  function becameUnlocked() { if (unlocked) return; unlocked = true; tapHint(false); if (wanted) scene(wanted, prio); }
+  function becameUnlocked() { if (unlocked) return; unlocked = true; tapHint(false); if (wanted) scene(wanted, prio); setTimeout(warm, 1500); }
+  // get the chosen tunes ready ahead of time (they're composed on this device), one after another
+  var warming = null;
+  function warm() {
+    if (!unlocked || warming) return;
+    var c = cfg(), ids = SLOTS.map(function (S) { var sl = slotOf(c, S[0]); return sl && /^bi:/.test(sl.id) ? sl.id : null; }).filter(Boolean);
+    warming = ids.reduce(function (p, id) { return p.then(function () { return buffer(id).catch(function () { }); }).then(function () { return new Promise(function (r) { setTimeout(r, 120); }); }); }, Promise.resolve()).then(function () { warming = null; });
+  }
+  // this device, another tab: Music settings changed there (when not connected to the school's database)
+  addEventListener('storage', function (e) {
+    if (e.key !== KEY || sdb) return;
+    if (wanted) { prev = null; if (unlocked) scene(wanted, prio); }
+    warm(); emitStyle();
+  });
   function tryAuto() {   // some browsers let a site play sound right away (for example, a site you use a lot); try it
     var c = ctx(); if (!c) return;
     if (c.state === 'running') return becameUnlocked();
@@ -209,6 +222,7 @@
     emit();
   }
   function emit() { try { dispatchEvent(new CustomEvent('gc-music')); } catch (e) { } }
+  function emitStyle() { try { dispatchEvent(new CustomEvent('gc-music-style')); } catch (e) { } }
 
   /* ---------- adding and removing songs ---------- */
   function peaksOf(b, n) {
@@ -247,13 +261,15 @@
     if (sdb || !dbx) return;
     sdb = dbx; canWrite = !!owner; songsOK = !!songs; sharedReady = false;
     sdb.doc('config/music').onSnapshot(function (s) {
-      var first = !sharedReady;
+      var first = !sharedReady, before = wanted ? JSON.stringify(slotOf(cfg(), wanted)) : '';
       shared = s.exists ? (s.data() || {}) : null;
+      if (wanted && before !== JSON.stringify(slotOf(cfg(), wanted))) prev = null;
+      warm();
       sharedReady = true;
       // first time on the school: bring up the choices made on this device before
       if (!shared && canWrite && first) { var l = local(); if (l.slots && Object.keys(l.slots).length) saveCfg(Object.assign(cfg(), { slots: l.slots, autoplay: l.autoplay !== false })); }
       if (unlocked && wanted) scene(wanted, prio);
-      prefetch(); changed();
+      prefetch(); changed(); emitStyle();
     }, function (e) { console.warn('music settings', e); sharedReady = true; if (unlocked && wanted) scene(wanted, prio); });
     if (!songsOK) return;
     sdb.collection('music').onSnapshot(function (snap) {
@@ -293,6 +309,15 @@
     has: function () { var c = cfg(); return SLOTS.some(function (S) { var sl = slotOf(c, S[0]); return sl && sl.id && sl.id !== 'keep'; }); },
     slot: function (name) { return slotOf(cfg(), name); },
     slotIn: slotOf,
+    // the style the whole game is in (Classic, Chassidish, Arcade, Royal orchestra, Calm), or null for your own mix
+    style: function () { return window.Tunes ? Tunes.styleOf(cfg().slots) : 'classic'; },
+    setStyle: function (id) {
+      var c = cfg(); c.slots = id === 'classic' ? {} : ((window.Tunes && Tunes.styleSlots(id)) || {});
+      var p = saveCfg(c); emitStyle();
+      if (unlocked && wanted) { prev = null; scene(wanted, prio); }   // whatever is playing now switches to the new style
+      setTimeout(warm, 400);
+      return p;
+    },
     // try a volume or on/off without saving it (the music window's Save makes it stick)
     tryVol: function (c) { applyVol(c); }, resetVol: function () { applyVol(); },
     status: function (id) { return up[id] || null; },
