@@ -46,7 +46,7 @@
       tiebreak: A.clone(quiz.tiebreak || []).filter(function (q) { return q.text && (q.correct || []).length && q.kind !== 'survey'; }), tbUsed: 0, tbw: {},
       roster: roster, totals: totals, log: [], last: null, paused: false, autoDev: A.dev, autoAt: null,
       fonts: { he: quiz.fontHe || s.fontHe, en: quiz.fontEn || s.fontEn },
-      cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, auto: opts.auto || { on: !!s.autoOn, ans: s.autoAns || 30, rev: s.autoRev || 8, board: s.autoBoard || 8 }, anon: opts.anon != null ? !!opts.anon : s.anon !== false, showNames: opts.anon != null ? !opts.anon : s.anon === false, showTop: s.showTop !== false, boardEvery: opts.boardEvery != null ? +opts.boardEvery : (s.boardEvery != null ? +s.boardEvery : 1) }
+      cfg: { streakN: s.streakN, streakPts: s.streakPts, achdusPts: s.achdusPts, allAnsweredPts: s.allAnsweredPts, roundWinPts: s.roundWinPts, lockFirst: !!s.lockFirst, auto: opts.auto || { on: !!s.autoOn, ans: s.autoAns || 30, rev: s.autoRev || 8, board: s.autoBoard || 8 }, anon: opts.anon != null ? !!opts.anon : s.anon2 === true, showNames: opts.anon != null ? !opts.anon : s.anon2 !== true, showTop: s.showTop !== false, boardEvery: opts.boardEvery != null ? +opts.boardEvery : (s.boardEvery != null ? +s.boardEvery : 1) }
     };
     await A.save('games/' + id, game);
     await A.save('results/' + id, { q: {}, streak: {} });
@@ -366,20 +366,20 @@
         }
         var PLACES = ['1st place · מקום ראשון', '2nd place · מקום שני', '3rd place · מקום שלישי', '4th place', '5th place', '6th place', '7th place', '8th place', '9th place', '10th place'];
         function optionsHtml(keep) {
-          var s = A.settings(), be = keep ? keep.boardEvery : s.boardEvery != null ? +s.boardEvery : 1, anon = keep ? keep.anon : s.anon !== false, pz0 = keep ? keep.prizes : s.prizes, pz = (pz0 && pz0.length ? pz0.concat(pz0.length < 3 ? ['', '', ''].slice(pz0.length) : []) : ['', '', '']).slice(0, 10);
+          var s = A.settings(), be = keep ? keep.boardEvery : s.boardEvery != null ? +s.boardEvery : 1, anon = keep ? keep.anon : s.anon2 === true, pz0 = keep ? keep.prizes : s.prizes, pz = (pz0 && pz0.length ? pz0.concat(pz0.length < 3 ? ['', '', ''].slice(pz0.length) : []) : ['', '', '']).slice(0, 10);
           var au = keep && keep.auto ? keep.auto : { on: !!s.autoOn, ans: s.autoAns || 30, rev: s.autoRev || 8, board: s.autoBoard || 8 };
           return '<div class="gopts"><div><label>How the game runs</label><div class="seg" id="gauto"><button type="button" data-v="1"' + (au.on ? ' class="on"' : '') + '>▶ Automatic</button><button type="button" data-v="0"' + (!au.on ? ' class="on"' : '') + '>I press Next</button></div>' +
             '<div class="autotimes" id="gautot"' + (au.on ? '' : ' hidden') + '><label>Time to answer <input type="number" id="gaA" min="5" max="600" value="' + au.ans + '"> sec</label><label>Show the answer <input type="number" id="gaR" min="2" max="120" value="' + au.rev + '"> sec</label><label>Leaderboard <input type="number" id="gaB" min="2" max="120" value="' + au.board + '"> sec</label></div>' +
             '<div class="small muted" id="gautoh">' + autoHelp(au.on) + '</div></div>' +
             '<div class="f2"><div><label for="gbe">Leaderboard on the screen</label><select id="gbe">' +
             [[1, 'After every question'], [3, 'Every 3 questions'], [5, 'Every 5 questions'], [10, 'Every 10 questions'], [20, 'Every 20 questions'], [0, 'Only at the end']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === be ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
-            '<div><label>Student names on the projector</label><div class="seg" id="ganon"><button type="button" data-v="1"' + (anon ? ' class="on"' : '') + '>Anonymous</button><button type="button" data-v="0"' + (!anon ? ' class="on"' : '') + '>Show who answered</button></div><div class="small muted" id="ganonh">' + anonHelp(anon) + '</div></div></div>' +
+            '<div><label>Student names on the projector</label><div class="seg" id="ganon"><button type="button" data-v="1"' + (anon ? ' class="on"' : '') + '>Anonymous</button><button type="button" data-v="0"' + (!anon ? ' class="on"' : '') + '>Show who’s scanned</button></div><div class="small muted" id="ganonh">' + anonHelp(anon) + '</div></div></div>' +
             (A.musicStyles ? '<div class="gmusic"><div class="spread"><label style="margin:0">🎵 Music</label><button type="button" class="btn sm ghost" id="gmusicmore">More music settings</button></div>' + A.musicStyles(true) + '</div>' : '') +
             '<details class="prizes"' + (pz.some(Boolean) ? ' open' : '') + '><summary><span class="pz-ic" aria-hidden="true">🏆</span><span><b>Prizes</b> <span class="muted">(optional)</span><span class="small muted" style="display:block">What the winning classes get — shown on the screen and printed on the certificates.</span></span></summary>' +
             '<div class="stack" id="gpz" style="margin-top:10px">' + pz.map(prizeRow).join('') + '</div><button type="button" class="btn sm ghost" id="gpzadd" style="margin-top:8px">Add a place</button></details></div>';
         }
         function autoHelp(on) { return on ? 'The game moves on by itself — you start it, and can pause, continue or skip ahead any time. A question’s own timer wins over “Time to answer”; if everyone has answered, it moves on after 3 seconds.' : 'You press the button for every step: show the question, finish the round, reveal, leaderboard, next.'; }
-        function anonHelp(anon) { return anon ? 'The screen shows only how many answered. You still see every student’s answer on this page.' : 'The screen lists students’ names as they answer (never what they answered).'; }
+        function anonHelp(anon) { return anon ? 'The screen shows only how many answered. You still see every student’s answer on this page.' : 'Each class’s names light up on the screen as their cards are scanned, so you can see who still needs a scan. Never what they answered.'; }
         function prizeRow(v, i) { return '<div class="pzrow"><span class="medal m' + Math.min(i, 3) + '">' + (i + 1) + '</span><input dir="auto" data-pz placeholder="' + PLACES[i] + (i === 0 ? ' — e.g. Pizza party · פיצה' : '') + '" value="' + esc(v || '') + '"></div>'; }
         function bindOptions() {
           var sa = $('#gauto', el);
@@ -457,8 +457,8 @@
             if (!quiz) { A.note('Choose a quiz first.'); return; }
             if (!(quiz.questions || []).length) { A.note('That quiz has no questions yet.'); return; }
             var o = readOptions(), st = A.settings(), gname = $('#gt', el).value.trim();
-            if (st.boardEvery !== o.boardEvery || st.anon !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes) || !!st.autoOn !== o.auto.on || st.autoAns !== o.auto.ans || st.autoRev !== o.auto.rev || st.autoBoard !== o.auto.board)
-              A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon: o.anon, prizes: o.prizes, autoOn: o.auto.on, autoAns: o.auto.ans, autoRev: o.auto.rev, autoBoard: o.auto.board }));
+            if (st.boardEvery !== o.boardEvery || st.anon2 !== o.anon || JSON.stringify(st.prizes || []) !== JSON.stringify(o.prizes) || !!st.autoOn !== o.auto.on || st.autoAns !== o.auto.ans || st.autoRev !== o.auto.rev || st.autoBoard !== o.auto.board)
+              A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { boardEvery: o.boardEvery, anon2: o.anon, prizes: o.prizes, autoOn: o.auto.on, autoAns: o.auto.ans, autoRev: o.auto.rev, autoBoard: o.auto.board }));
             var startIt = function () { form = null; return A.run(go, function () { return H.start(quiz.id, ids, gname, o); }); };
             var tbN = (quiz.tiebreak || []).filter(function (q) { return q.text && (q.correct || []).length; }).length;
             if (tbN < 3 && ids.length > 1) tbAsk(quiz, tbN, startIt); else startIt();
@@ -641,7 +641,7 @@
           if (!G0) body = '<div class="lobby">' + A.fan('big float') + A.wm('he') + A.wm('en', 'font-size:clamp(26px,3.4vw,52px)') + '<p style="font-size:22px;opacity:.85;margin:0">' + (A.owner ? 'Start a game from the Play page and it shows up here.' : 'Waiting for the game to start…') + '</p>' + A.moshiach('m-screen') + '</div>';
           else body = phaseBody(G0);
           root.innerHTML = head + '<div class="sbody">' + body + '</div>' + controls(G0) + '<div class="toasts" id="toasts"></div>' + '<div class="astrip" id="astrip" hidden><i></i></div>' + (G0 && G0.paused && G0.status === 'live' ? '<div class="pausedtag">⏸ Paused</div>' : '') + (Snd.on && !Snd.ready() ? '<div class="soundhint" id="shint">Click anywhere to turn on sound</div>' : '');
-          bindControls(G0); stimer(); afterDraw(G0);
+          bindControls(G0); stimer(); afterDraw(G0); fitLive();
         }
         function afterDraw(G0) {
           if (!G0) return;
@@ -703,12 +703,38 @@
           var Q = G0.questions[G0.q] || {}, merged = A.merged(), roster = G0.roster || {}, perC = {}, n = 0;
           G0.classes.forEach(function (c) { perC[c.id] = 0; });
           Object.keys(merged).forEach(function (card) { var r = roster[card]; if (r && perC[r[1]] != null) { perC[r[1]]++; n++; } });
-          var total = Object.keys(roster).length;
-          var names = G0.cfg && G0.cfg.showNames && !G0.cfg.anon && total <= 80 ? '<div class="ngrid">' + Object.keys(roster).sort(function (a, b) { return a - b; }).map(function (card) { return '<span class="' + (merged[card] ? 'got' : '') + '" dir="auto">' + esc(roster[card][0]) + '</span>'; }).join('') + '</div>' : '';
-          return '<div class="spread"><div class="livecount"><span class="bigcount" id="bigc">' + n + '</span><span style="font-size:clamp(18px,2vw,26px);opacity:.9">of ' + total + ' answered</span>' + (G0.phase === 'closed' ? '<span class="closedtag">Round closed</span>' : '') + '</div>' +
-            '<span style="opacity:.75;font-weight:700">' + A.markLine(Q) + '</span></div>' +
-            '<div class="counts">' + G0.classes.filter(inTb(Q)).map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div class="ccard"><div class="spread"><bdi style="font-weight:800">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + c.n + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div></div>'; }).join('') + '</div>' + names;
+          var total = Object.keys(roster).length, cl = G0.classes.filter(inTb(Q));
+          var head = '<div class="spread"><div class="livecount"><span class="bigcount" id="bigc">' + n + '</span><span style="font-size:clamp(18px,2vw,26px);opacity:.9">of ' + total + ' scanned</span>' + (G0.phase === 'closed' ? '<span class="closedtag">Round closed</span>' : '') + '</div>' +
+            '<span style="opacity:.75;font-weight:700">' + A.markLine(Q) + '</span></div>';
+          var bar = function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div class="spread"><bdi class="cn">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + c.n + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div>'; };
+          var still = litPrev.key === G0.id + ':' + G0.q ? ' still' : '';
+          if (!(G0.cfg && G0.cfg.showNames && !G0.cfg.anon)) return head + '<div class="counts">' + cl.map(function (c) { return '<div class="ccard' + still + '">' + bar(c) + '</div>'; }).join('') + '</div>';
+          // names light up as cards are scanned (never what they answered); a big school shows only who is still missing
+          var by = {}, inQ = {}, lit = {}, prev = litPrev.key === G0.id + ':' + G0.q ? litPrev.lit : null;
+          cl.forEach(function (c) { by[c.id] = []; inQ[c.id] = 1; });
+          Object.keys(roster).forEach(function (card) { var r = roster[card]; if (inQ[r[1]]) by[r[1]].push([card, r[0] || ('#' + card)]); });
+          var big = total > 130, K = Math.max(4, Math.min(15, Math.floor(120 / Math.max(1, cl.length)))), nf = total <= 40 ? 22 : total <= 80 ? 19 : big ? 17 : 16;
+          var html = head + '<div class="counts cnames" data-nf="' + nf + '" style="--nf:' + nf + 'px">' + cl.map(function (c) {
+            var list = by[c.id].sort(function (a, b) { return a[1].localeCompare(b[1], 'he'); }), miss = list.filter(function (x) { return !merged[x[0]]; });
+            list.forEach(function (x) { if (merged[x[0]]) lit[x[0]] = 1; });
+            var chips;
+            if (!list.length) chips = '';
+            else if (!miss.length) chips = '<span class="alld">✓ Everyone scanned</span>';
+            else if (big) chips = miss.length > K ? '<span class="lbl">' + miss.length + ' still to scan</span>' : '<span class="lbl">Still to scan:</span>' + miss.map(function (x) { return '<span dir="auto">' + esc(x[1]) + '</span>'; }).join('');
+            else chips = list.map(function (x) { var g = merged[x[0]]; return '<span class="' + (g ? 'got' + (prev && !prev[x[0]] ? ' pop' : '') : '') + '" dir="auto">' + esc(x[1]) + '</span>'; }).join('');
+            return '<div class="ccard' + still + (list.length && !miss.length ? ' full' : '') + '">' + bar(c) + '<div class="nlist">' + chips + '</div></div>';
+          }).join('') + '</div>';
+          litPrev = { key: G0.id + ':' + G0.q, lit: lit };
+          return html;
         }
+        // shrink the names until the projector page fits without scrolling
+        function fitLive() {
+          var lv = root.querySelector('#live .cnames'); if (!lv) return;
+          var nf = +lv.dataset.nf, scr = root, guard = 0;
+          lv.style.setProperty('--nf', nf + 'px');
+          while (scr.scrollHeight > scr.clientHeight + 2 && nf > 10 && guard++ < 14) { nf -= 0.75; lv.style.setProperty('--nf', nf + 'px'); }
+        }
+        var litPrev = {};
         function prizeLine(G0) {
           var pz = (G0.prizes || []).map(function (p, i) { return [p, i]; }).filter(function (x) { return x[0]; });
           if (!pz.length) return '';
@@ -855,7 +881,7 @@
           if (key !== lastKey) {
             if (onlyCount && root.querySelector('#live')) {
               // a new scan: update only the counts so nothing jumps
-              lastKey = key; root.querySelector('#live').innerHTML = liveParts(G0);
+              lastKey = key; root.querySelector('#live').innerHTML = liveParts(G0); fitLive();
             } else {
               var keepT = root.querySelector('#toasts'); lastKey = key; draw();
               if (keepT && keepT.children.length) root.querySelector('#toasts').replaceWith(keepT);

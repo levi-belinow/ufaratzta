@@ -523,7 +523,7 @@
           '<div><label for="s_mode">Marking</label><select id="s_mode">' + A.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (s.defMode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div></div></div>' +
           '<div class="panel"><div class="eyebrow">Game</div><h3>Scanning & screen</h3>' +
           '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned</label>' +
-          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.anon !== false ? ' checked' : '') + '> Keep the projector anonymous — no student names while answering (you still see every answer on the Play page)</label>' +
+          '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.anon2 === true ? ' checked' : '') + '> Keep the projector anonymous — don’t show which students were scanned (you still see every answer on the Play page)</label>' +
           '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_top" style="width:auto;min-height:0"' + (s.showTop ? ' checked' : '') + '> Show the top 5 students at the end of a game</label></div>' +
           (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>Principal account</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' : '') +
           '</div></div>';
@@ -567,7 +567,7 @@
         });
         $('#s_mode', el).onchange = function (e) { s.defMode = e.target.value; persist(); };
         $('#s_lock', el).onchange = function (e) { s.lockFirst = e.target.checked; persist(); };
-        $('#s_names', el).onchange = function (e) { s.anon = e.target.checked; persist(); };
+        $('#s_names', el).onchange = function (e) { s.anon2 = e.target.checked; persist(); };
         $('#s_top', el).onchange = function (e) { s.showTop = e.target.checked; persist(); };
         $('#musicBtn', el).onclick = function () { A.musicDialog(); };
         A.bindMusicStyles(el);
