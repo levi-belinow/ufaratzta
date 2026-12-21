@@ -98,14 +98,16 @@
     setTimeout(function () { n.remove(); }, ms || 2600);
   };
 
-  App.modal = function (html, onMount) {
+  // guard (optional): called before the window closes by ✕, Escape or a click outside; return false to keep it open
+  App.modal = function (html, onMount, guard) {
     var m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = '<div class="box" role="dialog" aria-modal="true">' + html + '</div>';
     document.body.appendChild(m);
     function close() { m.remove(); document.removeEventListener('keydown', key); }
-    function key(e) { if (e.key === 'Escape') close(); }
+    function ask() { if (!guard || guard() !== false) close(); }
+    function key(e) { if (e.key !== 'Escape') return; var ms = document.querySelectorAll('.modal'); if (ms[ms.length - 1] === m) ask(); }
     document.addEventListener('keydown', key);
-    m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) close(); });
+    m.addEventListener('click', function (e) { if (e.target === m || e.target.closest('[data-close]')) ask(); });
     if (onMount) onMount(m.firstChild, close);
     var f = m.querySelector('input,select,textarea,button'); if (f) f.focus();
     return close;
@@ -346,7 +348,7 @@
 
     renderHeader();
     addEventListener('hashchange', route);
-    if (window.Music) Music.opening(App.owner);
+    if (window.Music) { if (!App.local) Music.attach(App.db, App.owner, !!App.cloud); Music.opening(App.owner); }
     route();
   }
 
