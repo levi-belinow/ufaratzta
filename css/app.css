@@ -862,3 +862,11 @@ body[data-view=say] main > .spread:first-child > .rowx{display:flex;flex-wrap:wr
 @media(max-width:760px){.hmusic{width:38px;padding:0}.hmusic .hl{display:none}}
 @media(min-width:761px) and (max-width:1240px){.hmusic{width:40px;padding:0}.hmusic .hl{display:none}.tabs a{padding:8px 10px;font-size:13.5px}}
 @media(min-width:761px) and (max-width:1000px){.tabs a{padding:7px 8px;font-size:12.5px}.top .brandnames{display:none}}
+@media(max-width:760px){
+  .mtile.big{min-height:138px;padding:18px}
+  .mtile.big .mi{width:52px;height:52px;font-size:27px;border-radius:17px}
+  .mtile.big b{font-size:20px}
+  .mtile.blue{background:linear-gradient(135deg,#4F6BFF,#3B3FD8);border-color:transparent;color:#fff;box-shadow:0 14px 30px -14px rgba(59,63,216,.8)}
+  .mtile.blue .mi{background:rgba(255,255,255,.2)}
+  .mtile.blue > span:last-child{color:rgba(255,255,255,.85)}
+}
