@@ -877,3 +877,18 @@ body[data-view=say] main > .spread:first-child > .rowx{display:flex;flex-wrap:wr
 .pstyle small{display:block;color:#6b7089;font-size:12.5px;line-height:1.35;margin-top:2px}
 .pstyle:has(input:checked){border-color:var(--b1,#4338CA);background:#f3f4ff}
 @media(max-width:560px){.pstyles{grid-template-columns:1fr}}
+/* projector: names light up as cards are scanned */
+.ccard.still{animation:none}
+.cnames{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:start}
+.ccard .cn{font-weight:800;font-size:clamp(17px,1.5vw,24px)}
+.nlist{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.nlist:empty{display:none}
+.nlist span{font-size:var(--nf,16px);line-height:1.25;padding:.2em .7em;border-radius:999px;background:rgba(255,255,255,.06);color:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.14);transition:background .35s,color .35s,box-shadow .35s}
+.nlist span.got{background:#FFD84D;color:#2a1d00;border-color:#FFD84D;font-weight:700;box-shadow:0 0 16px rgba(255,216,77,.55)}
+.nlist span.got::before{content:'✓ '}
+.nlist span.pop{animation:npop .7s var(--ease)}
+@keyframes npop{0%{transform:scale(1)}35%{transform:scale(1.28)}100%{transform:scale(1)}}
+.nlist .lbl,.nlist .more{background:none;border:0;padding-left:0;color:rgba(255,255,255,.7);font-weight:700}
+.nlist .alld{background:none;border:0;padding-left:0;color:#FFD84D;font-weight:800;font-size:calc(var(--nf,16px) * 1.1)}
+.ccard.full{border-color:rgba(255,216,77,.7);box-shadow:0 0 0 1px rgba(255,216,77,.35)}
+@media(prefers-reduced-motion:reduce){.nlist span.pop{animation:none}}
