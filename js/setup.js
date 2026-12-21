@@ -82,7 +82,7 @@
           if ($('#quickHome', el)) $('#quickHome', el).onclick = A.quickGame;
           if ($('#impQuizHome', el)) $('#impQuizHome', el).onclick = function () { A.importQuiz(function (id) { A.pendingQuiz = id; A.go('play'); }); };
           var cv = $('#heroCard', el);
-          if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe, color: s.cardColor !== false });
+          if (cv) Cards.preview(cv, { number: 18, name: 'מנחם מענדל', cls: 'כיתה ז׳' }, 'std', { school: s.school, fontHe: s.fontHe, style: s.cardStyle === 'shapes' ? 'shapes' : 'bw' });
         }
         draw();
         ['classes', 'quizzes', 'game', 'settings', 'install', 'games'].forEach(function (k) { subs.push(A.on(k, function () { if (A.cur === 'home') draw(); })); });
@@ -208,17 +208,21 @@
           });
         }
         function printDialog() {
-          var s = A.settings();
+          var s = A.settings(), psz = s.cardSize === 'std' ? 'std' : 'sq', pst = s.cardStyle === 'shapes' ? 'shapes' : 'bw';
           A.modal('<h2>Print cards</h2>' +
             '<div class="stack"><div><label>Classes</label><div class="rowx">' + A.S.classes.map(function (c) { return '<label class="chip" style="margin:0"><input type="checkbox" checked value="' + esc(c.id) + '" style="width:auto;min-height:0"> <span dir="auto">' + esc(c.name) + '</span></label>'; }).join('') + '</div></div>' +
-            '<div class="f2"><div><label for="psz">Card size</label><select id="psz"><option value="std">Standard — 2 per sheet (half page each)</option><option value="big">Large — 1 per page (assemblies, big rooms)</option></select></div>' +
-            '<div><label for="ppp">Paper</label><select id="ppp"><option value="letter">Letter</option><option value="a4">A4</option></select></div>' +
+            '<div class="f2"><div><label for="psz">Card size</label><select id="psz"><option value="sq"' + (psz === 'sq' ? ' selected' : '') + '>Square 8.5″ — 1 per page</option><option value="std"' + (psz === 'std' ? ' selected' : '') + '>Standard — 2 per sheet (half page each)</option></select></div>' +
+            '<div><label for="ppp">Paper</label><select id="ppp"><option value="letter">Letter</option><option value="a4"' + (s.cardPaper === 'a4' ? ' selected' : '') + '>A4</option></select></div>' +
             '<div><label for="pex">Extra blank cards</label><input id="pex" type="number" min="0" max="200" value="0"></div></div>' +
-            '<label class="chk"><input type="checkbox" id="pcol"' + (s.cardColor !== false ? ' checked' : '') + '><span><b>Print in colour</b> — א blue square, ב red circle, ג orange triangle, ד green star, just like the answers on the screen, so kids can go by the letter, the colour or the shape. <span class="muted">Turn off for black &amp; white: just the letters, no shapes.</span></span></label>' +
+            '<div><label>Card style</label><div class="pstyles">' +
+              '<label class="pstyle"><input type="radio" name="pst" value="bw"' + (pst === 'bw' ? ' checked' : '') + '><span><b>Letters only</b><small>Black א ב ג ד on each side — no shapes, no colours</small></span></label>' +
+              '<label class="pstyle"><input type="radio" name="pst" value="shapes"' + (pst === 'shapes' ? ' checked' : '') + '><span><b>Colours &amp; shapes</b><small>א blue square, ב red circle, ג orange triangle, ד green star — like the answers on the screen</small></span></label>' +
+            '</div></div>' +
             '<div class="printwrap"><canvas id="pprev" class="cardprev"></canvas>' +
-            '<div class="tipcard"><span class="tt">🖨️ Print on cardstock</span><p>Use white <b>cardstock</b> (65–110 lb / 175–300 gsm) so the cards stay flat and last all year. Matte paper scans best — glossy paper and lamination can shine under the lights.</p><p>Print at <b>100% / actual size</b> (not “fit to page”). Standard cards print two to a sheet — cut along the dotted line.</p></div></div>' +
+            '<div class="tipcard"><span class="tt">🖨️ Print on cardstock</span><p>Use white <b>cardstock</b> (65–110 lb / 175–300 gsm) so the cards stay flat and last all year. Matte paper scans best — glossy paper and lamination can shine under the lights.</p><p>Print at <b>100% / actual size</b> (not “fit to page”). <b>Square cards:</b> stack all the pages, line them up and cut once on the dotted line ✂ — every card comes out 8.5″ × 8.5″. Standard cards print two to a sheet — cut along the dotted line.</p></div></div>' +
             '<p class="small muted" id="pmsg"></p>' +
             '<div class="rowx end"><button class="btn ghost" data-close>Close</button><button class="btn gold" id="pgo">Download PDF</button></div></div>', function (box) {
+            function style() { var r = $('input[name=pst]:checked', box); return r ? r.value : 'bw'; }
             function sel() { return $$('input[type=checkbox]', box).filter(function (i) { return i.checked; }).map(function (i) { return i.value; }); }
             function list() {
               var ids = sel(), cards = [];
@@ -227,18 +231,18 @@
               A.freeCards(ex).forEach(function (n) { cards.push({ number: n }); });
               return cards;
             }
-            function prev() { var l = list(); Cards.preview($('#pprev', box), l[0] || { number: 1 }, $('#psz', box).value, { school: s.school, paper: $('#ppp', box).value, fontHe: s.fontHe, color: $('#pcol', box).checked }); }
+            function prev() { var l = list(); Cards.preview($('#pprev', box), l[0] || { number: 1 }, $('#psz', box).value, { school: s.school, paper: $('#ppp', box).value, fontHe: s.fontHe, style: style() }); }
             prev(); box.onchange = prev;
             $('#pgo', box).onclick = async function () {
               var l = list(); if (!l.length) { A.note('Choose at least one class.'); return; }
               var b = this; b.disabled = true;
               try {
-                var col = $('#pcol', box).checked;
-                if (col !== (s.cardColor !== false)) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { cardColor: col }));
-                var blob = await Cards.buildPdf(l, { size: $('#psz', box).value, paper: $('#ppp', box).value, school: s.school, fontHe: s.fontHe, color: col, onProgress: function (i, n) { $('#pmsg', box).textContent = 'Making cards… ' + i + ' of ' + n; } });
+                var pick = { cardStyle: style(), cardSize: $('#psz', box).value, cardPaper: $('#ppp', box).value };
+                if (pick.cardStyle !== s.cardStyle || pick.cardSize !== s.cardSize || pick.cardPaper !== s.cardPaper) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), pick));
+                var blob = await Cards.buildPdf(l, { size: pick.cardSize, paper: pick.cardPaper, school: s.school, fontHe: s.fontHe, style: pick.cardStyle, onProgress: function (i, n) { $('#pmsg', box).textContent = 'Making cards… ' + i + ' of ' + n; } });
                 $('#pmsg', box).textContent = l.length + ' cards ready.';
-                var ok = await A.downloadFile('GishmaCard answer cards' + ($('#psz', box).value === 'big' ? ' large' : '') + '.pdf', blob);
-                if (ok) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), { printedAt: Date.now(), cardsV2: true, cardColor: col }));
+                var ok = await A.downloadFile('GishmaCard answer cards' + (pick.cardSize === 'sq' ? ' square' : '') + '.pdf', blob);
+                if (ok) A.save('config/settings', Object.assign(A.clone(A.S.settings || {}), Object.assign({ printedAt: Date.now(), cardsV2: true }, pick)));
               } catch (e) { console.error(e); $('#pmsg', box).textContent = 'Couldn’t make the PDF: ' + (e.message || e); }
               b.disabled = false;
             };

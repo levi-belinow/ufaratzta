@@ -16,10 +16,12 @@
     return m ? { css: c, rgb: [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] } : { css: '#4338CA', rgb: [67, 56, 202] };
   }
 
-  /* Portrait cards. Standard: two half-page cards side by side on a landscape sheet. Large: one card per portrait page. */
+  /* Standard: two half-page portrait cards side by side on a landscape sheet.
+     Square: one card per portrait page, a square as wide as the paper at the bottom; the strip above it is cut off
+     (Letter: 8.5 x 8.5 in, with a 2.5 in strip). 'big' is the old name of the one-per-page card. */
   function pages(size, paper) {
     var P = PAPER[paper] || PAPER.letter;
-    if (size === 'big') return { w: P[0], h: P[1], orient: 'portrait', rects: [{ x: 0, y: 0, w: P[0], h: P[1] }] };
+    if (size === 'sq' || size === 'big') { var top = P[1] - P[0]; return { w: P[0], h: P[1], orient: 'portrait', cut: top, rects: [{ x: 0, y: top, w: P[0], h: P[0], inset: 18 }] }; }
     return { w: P[1], h: P[0], orient: 'landscape', rects: [{ x: 0, y: 0, w: P[1] / 2, h: P[0] }, { x: P[1] / 2, y: 0, w: P[1] / 2, h: P[0] }] };
   }
   // answer colours and shapes, the same as the game's answer tiles
@@ -90,8 +92,9 @@
     var Lo = layout(r, size), c = Lo.c, st = styleOf(opt);
     ctx.save();
     ctx.fillStyle = '#fff'; ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = brand().css; ctx.lineWidth = 1.6;
-    roundRect(ctx, r.x + 8, r.y + 8, r.w - 16, r.h - 16, 16); ctx.stroke();
+    var ins = r.inset || 8;
+    ctx.strokeStyle = st === 'bw' ? '#9a9a9a' : brand().css; ctx.lineWidth = 1.6;
+    roundRect(ctx, r.x + ins, r.y + ins, r.w - 2 * ins, r.h - 2 * ins, 16); ctx.stroke();
     ctx.fillStyle = '#000'; ctx.fillRect(Lo.mx, Lo.my, Lo.m, Lo.m);
     ctx.fillStyle = '#fff';
     whiteRuns(card.number - 1).forEach(function (w) { ctx.fillRect(Lo.mx + w[1] * c - 0.15, Lo.my + w[0] * c - 0.15, (w[2] - w[1] + 1) * c + 0.3, c + 0.3); });
@@ -102,7 +105,7 @@
         tracePath(ctx, i, Lo.D); ctx.fillStyle = COLORS[i]; ctx.fill(); ctx.fillStyle = '#fff';
         ctx.font = '900 ' + (Lo.D * GLYPH[i].s) + 'px "Frank Ruhl Libre", serif'; ctx.fillText(LETTERS[i], 0, Lo.D * GLYPH[i].y);
       } else {
-        ctx.fillStyle = st === 'color' ? COLORS[i] : '#2b2b2b';
+        ctx.fillStyle = st === 'color' ? COLORS[i] : '#111111';
         ctx.font = '900 ' + (Lo.D * 1.02) + 'px "Frank Ruhl Libre", serif'; ctx.fillText(LETTERS[i], 0, Lo.D * 0.07);
       }
       ctx.restore();
@@ -131,6 +134,45 @@
     ctx.direction = 'ltr';
   }
 
+  // the strip above a square card: a dashed cut line with scissors, and a short note
+  var CUT1 = 'Cut along the dotted line', CUT2 = 'Stack all the pages, line them up and cut them together. Every card comes out a perfect square. Print at 100% (actual size).';
+  function scissorsPath(x, y, k) {   // scissors pointing right, pivot at (x, y)
+    return { rings: [[x - 9 * k, y - 4.6 * k], [x - 9 * k, y + 4.6 * k]], ringR: 3.6 * k,
+      blades: [[x - 5.6 * k, y - 2.6 * k, x + 13 * k, y + 3.4 * k], [x - 5.6 * k, y + 2.6 * k, x + 13 * k, y - 3.4 * k]] };
+  }
+  function drawCutStrip(ctx, pg) {
+    var y = pg.cut, w = pg.w, k = 1.35, sx = 34;
+    ctx.save();
+    ctx.strokeStyle = '#7a7a7a'; ctx.lineWidth = 0.9; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); ctx.setLineDash([]);
+    [sx, w - sx].forEach(function (x, n) {
+      ctx.save(); ctx.translate(x, y); if (n) ctx.scale(-1, 1);
+      ctx.fillStyle = '#fff'; ctx.fillRect(-16 * k, -7 * k, 32 * k, 14 * k);
+      var S = scissorsPath(0, 0, k); ctx.strokeStyle = '#333'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+      S.rings.forEach(function (c) { ctx.beginPath(); ctx.arc(c[0], c[1], S.ringR, 0, Math.PI * 2); ctx.stroke(); });
+      ctx.lineWidth = 1.8; S.blades.forEach(function (b) { ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[2], b[3]); ctx.stroke(); });
+      ctx.restore();
+    });
+    ctx.fillStyle = '#444'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.font = '700 11px Rubik, sans-serif'; ctx.fillText(CUT1, w / 2, y - 30);
+    ctx.fillStyle = '#777'; ctx.font = '400 8.5px Rubik, sans-serif'; ctx.fillText(CUT2, w / 2, y - 16);
+    ctx.restore();
+  }
+  function pdfCutStrip(doc, pg) {
+    var y = pg.cut, w = pg.w, k = 1.35, sx = 34;
+    doc.setDrawColor(122); doc.setLineWidth(0.9); doc.setLineDashPattern([6, 4], 0); doc.line(0, y, w, y); doc.setLineDashPattern([], 0);
+    [sx, w - sx].forEach(function (x, n) {
+      var f = n ? -1 : 1, S = scissorsPath(0, 0, k);
+      doc.setFillColor(255, 255, 255); doc.rect(x - 16 * k, y - 7 * k, 32 * k, 14 * k, 'F');
+      doc.setDrawColor(51); doc.setLineCap('round');
+      doc.setLineWidth(1.4); S.rings.forEach(function (c) { doc.circle(x + f * c[0], y + c[1], S.ringR, 'S'); });
+      doc.setLineWidth(1.8); S.blades.forEach(function (b) { doc.line(x + f * b[0], y + b[1], x + f * b[2], y + b[3]); });
+      doc.setLineCap('butt');
+    });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(68); doc.text(CUT1, w / 2, y - 30, { align: 'center' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(119); doc.text(CUT2, w / 2, y - 16, { align: 'center' });
+  }
+
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
@@ -138,13 +180,16 @@
 
   // small preview canvas of one card
   function preview(canvas, card, size, opt) {
-    var pg = pages(size, (opt && opt.paper) || 'letter'), r = pg.rects[0], dpr = window.devicePixelRatio || 1;
+    var pg = pages(size, (opt && opt.paper) || 'letter'), r = pg.cut ? { x: 0, y: 0, w: pg.w, h: pg.h } : pg.rects[0], dpr = window.devicePixelRatio || 1;
     if (opt && opt.fontHe) NAMEFONT = opt.fontHe;
     var cssW = canvas.clientWidth || 360, s = cssW / r.w;
     canvas.width = Math.round(cssW * dpr); canvas.height = Math.round(r.h * s * dpr);
     canvas.style.height = (r.h * s) + 'px';
     var ctx = canvas.getContext('2d'); ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
-    return fontsReady().then(function () { drawCard(ctx, { x: 0, y: 0, w: r.w, h: r.h }, card, size, opt); });
+    return fontsReady().then(function () {
+      if (pg.cut) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pg.w, pg.h); drawCutStrip(ctx, pg); drawCard(ctx, pg.rects[0], card, size, opt); }
+      else drawCard(ctx, { x: 0, y: 0, w: r.w, h: r.h }, card, size, opt);
+    });
   }
 
   var jsPdfLoading = null;
@@ -186,7 +231,7 @@
     doc.lines(segs, pts[0][0], pts[0][1], [1, 1], st, true);
   }
 
-  /* cards: [{number, name, cls}]  opt: {size:'std'|'big', paper:'letter'|'a4', school, onProgress} -> Blob */
+  /* cards: [{number, name, cls}]  opt: {size:'std'|'sq', paper:'letter'|'a4', style:'bw'|'shapes'|'color', school, onProgress} -> Blob */
   function buildPdf(cards, opt) {
     var size = opt.size || 'std', paper = opt.paper || 'letter';
     if (opt.fontHe) NAMEFONT = opt.fontHe;
@@ -195,7 +240,7 @@
       var jsPDF = r[0].jsPDF, pg = pages(size, paper), st = styleOf(opt);
       var doc = new jsPDF({ unit: 'pt', format: paper === 'a4' ? 'a4' : 'letter', orientation: pg.orient, compress: true });
       var per = pg.rects.length, L0 = layout(pg.rects[0], size), c = L0.c;
-      var letterImgs = LETTERS.map(function (t, i) { return st === 'shapes' ? textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * GLYPH[i].s, '#ffffff', 0, L0.letters[i][2]) : textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * 1.02, st === 'color' ? COLORS[i] : '#2b2b2b', 0, L0.letters[i][2]); });
+      var letterImgs = LETTERS.map(function (t, i) { return st === 'shapes' ? textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * GLYPH[i].s, '#ffffff', 0, L0.letters[i][2]) : textImg(t, '900', '"Frank Ruhl Libre", serif', L0.D * 1.02, st === 'color' ? COLORS[i] : '#111111', 0, L0.letters[i][2]); });
       var rgb = COLORS.map(function (h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; });
       var bsd = textImg('בס״ד', '700', '"Frank Ruhl Libre", serif', c * 0.5, '#333333', 0, 0);
       var school = opt.school ? textImg(opt.school, '500', 'Rubik, sans-serif', c * 0.4, '#888888', L0.schoolMax, 0) : null;
@@ -205,7 +250,10 @@
         for (; i < end; i++) {
           var slot = i % per; if (i > 0 && slot === 0) doc.addPage();
           var rect = pg.rects[slot], Lo = layout(rect, size), card = cards[i];
-          doc.setDrawColor(bc[0], bc[1], bc[2]); doc.setLineWidth(1.6); doc.roundedRect(rect.x + 8, rect.y + 8, rect.w - 16, rect.h - 16, 16, 16, 'S');
+          var ins = rect.inset || 8;
+          if (pg.cut) pdfCutStrip(doc, pg);
+          if (st === 'bw') doc.setDrawColor(154); else doc.setDrawColor(bc[0], bc[1], bc[2]);
+          doc.setLineWidth(1.6); doc.roundedRect(rect.x + ins, rect.y + ins, rect.w - 2 * ins, rect.h - 2 * ins, 16, 16, 'S');
           if (per > 1 && slot === 0) { doc.setDrawColor(170); doc.setLineWidth(0.6); doc.setLineDashPattern([4, 4], 0); doc.line(rect.x + rect.w, 0, rect.x + rect.w, rect.h); doc.setLineDashPattern([], 0); }
           doc.setFillColor(0, 0, 0); doc.rect(Lo.mx, Lo.my, Lo.m, Lo.m, 'F');
           doc.setFillColor(255, 255, 255);
