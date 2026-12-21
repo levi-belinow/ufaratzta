@@ -222,11 +222,14 @@
     document.body.dataset.view = v;
     var main = $('main'); main.innerHTML = '';
     main.classList.add('fresh'); clearTimeout(route.t); route.t = setTimeout(function () { main.classList.remove('fresh'); }, 1100);
+    route.armed = false; setTimeout(function () { route.armed = true; }, 0);
     window.scrollTo(0, 0);
     if (App.views[v]) App.views[v].render(main);
     if (window.Music) Music.refresh();
   }
   App.route = route;
+  // when new data redraws a page that just opened, don't play the opening animation again (that looked like a flash)
+  try { new MutationObserver(function () { var m = $('main'); if (route.armed && m && m.classList.contains('fresh')) { m.classList.remove('fresh'); route.armed = false; } }).observe(document.querySelector('main'), { childList: true }); } catch (e) { }
 
   /* ---------- navigation: top tabs on wide screens, a bottom bar on phones ---------- */
   var IC = {
@@ -343,6 +346,7 @@
 
     renderHeader();
     addEventListener('hashchange', route);
+    if (window.Music) Music.opening(App.owner);
     route();
   }
 
@@ -360,6 +364,7 @@
   }
   function welcome(main, msg) {
     return new Promise(function (resolve) {
+      if (window.Music) Music.opening(true);
       main.innerHTML = '<section class="hero welcome"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +
         '<div class="bh" dir="rtl" lang="he">' + App.bruchim() + '</div><div class="bh-en">Welcome to ' + App.wm('en', 'font-size:1.15em;vertical-align:-.12em') + '</div>' +
         '<p class="lead">A quiz game for the whole school. Every student holds up a card, teachers scan the room with a phone, and the classes compete on the big screen.</p>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') +
@@ -385,13 +390,13 @@
   App.bruchim = function () { return 'ברוכים הבאים'.split('').map(function (ch, i) { return ch === ' ' ? '<span class="sp"> </span>' : '<span style="animation-delay:' + (0.15 + i * 0.07).toFixed(2) + 's">' + ch + '</span>'; }).join(''); };
   App.moshiach = function (where) { return '<div class="moshiach ' + (where || '') + '"><span class="crown" aria-hidden="true">👑</span><span dir="rtl" lang="he">לקבלת פני משיח צדקנו</span><span class="dotsep">·</span><span>The world is ready for Moshiach</span></div>'; };
   // a short "ברוכים הבאים" the first time the site opens in a visit
-  (function splash() {
-    try { if (sessionStorage.getItem('gc-welcomed')) return; sessionStorage.setItem('gc-welcomed', '1'); } catch (e) { return; }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var d = document.createElement('div'); d.className = 'splash'; d.setAttribute('aria-hidden', 'true');
-    d.innerHTML = '<span class="hshapes"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div class="sp-in">' + App.mark('sp-mark') + '<div class="bh" dir="rtl" lang="he">' + App.bruchim() + '</div><div class="bh-en">Welcome to GishmaCard</div>' + App.moshiach() + '</div>';
-    function go() { if (!d.parentNode) return; d.classList.add('out'); setTimeout(function () { d.remove(); }, 600); }
-    d.onclick = go; document.body.appendChild(d); setTimeout(go, 2600);
+  (function splash() {   // the greeting is already in the page (index.html); this only lets it go
+    var d = document.getElementById('splash'), root = document.documentElement;
+    if (!d) return;
+    if (!root.classList.contains('splashing')) { d.remove(); return; }
+    try { sessionStorage.setItem('gc-welcomed', '1'); } catch (e) { }
+    function go() { if (!d.parentNode) return; d.classList.add('out'); setTimeout(function () { d.remove(); root.classList.remove('splashing'); }, 600); }
+    d.onclick = go; setTimeout(go, 2600);
   })();
   function createSchoolForm(main) {
     return new Promise(function (resolve) {

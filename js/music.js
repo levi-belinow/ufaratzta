@@ -12,6 +12,8 @@
     ['board', 'Leaderboard', 'While the standings show'],
     ['end', 'Winners', 'The final podium']
   ];
+  // the song for a part of the game: what you chose, or GishmaCard's built-in music
+  function slotOf(c, name) { if (c.slots && Object.prototype.hasOwnProperty.call(c.slots, name)) return c.slots[name]; return window.Tunes ? Tunes.defaults[name] || null : null; }
   function cfg() { try { return Object.assign({ on: true, vol: 0.7, autoplay: true, slots: {} }, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return { on: true, vol: 0.7, autoplay: true, slots: {} }; } }
   function saveCfg(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { } }
 
@@ -29,7 +31,12 @@
   }
   function tx(mode, fn) { return db().then(function (d) { return new Promise(function (res, rej) { var t = d.transaction(ST, mode), s = t.objectStore(ST), out = fn(s); t.oncomplete = function () { res(out && out.result !== undefined ? out.result : out); }; t.onerror = function () { rej(t.error); }; }); }); }
   var listCache = null;
-  function list() { return listCache ? Promise.resolve(listCache) : tx('readonly', function (s) { return s.getAll(); }).then(function (all) { listCache = (all || []).map(function (t) { return { id: t.id, name: t.name, duration: t.duration, peaks: t.peaks, added: t.added }; }).sort(function (a, b) { return a.added - b.added; }); return listCache; }); }
+  function builtins() { return window.Tunes ? Tunes.list.map(function (t) { return Object.assign({ peaks: peakCache[t.id] || null }, t); }) : []; }
+  var peakCache = {};
+  function list() {
+    if (listCache) return Promise.resolve(builtins().concat(listCache));
+    return tx('readonly', function (s) { return s.getAll(); }).catch(function () { return []; }).then(function (all) { listCache = (all || []).map(function (t) { return { id: t.id, name: t.name, duration: t.duration, peaks: t.peaks, added: t.added }; }).sort(function (a, b) { return a.added - b.added; }); return builtins().concat(listCache); });
+  }
   function getBlob(id) { return tx('readonly', function (s) { return s.get(id); }).then(function (t) { return t && t.blob; }); }
 
   /* ---------- audio engine ---------- */
@@ -41,6 +48,7 @@
   function applyVol() { if (master) { var c = cfg(); master.gain.setTargetAtTime(c.on ? c.vol : 0, AC.currentTime, 0.08); } }
   function buffer(id) {
     if (bufs[id]) return bufs[id];
+    if (/^bi:/.test(id)) { bufs[id] = Tunes.render(id, ctx().sampleRate); bufs[id].catch(function () { delete bufs[id]; }); return bufs[id]; }
     bufs[id] = getBlob(id).then(function (b) { if (!b) throw new Error('missing'); return b.arrayBuffer(); }).then(function (ab) { return new Promise(function (res, rej) { ctx().decodeAudioData(ab, res, rej); }); });
     bufs[id].catch(function () { delete bufs[id]; });
     return bufs[id];
@@ -78,11 +86,12 @@
     if (!unlocked) return;   // starts on the first click or key press (browsers ask for that)
     var c = cfg();
     if (!name) { prev = null; return stop(); }
-    var sl = c.slots[name];
+    var sl = slotOf(c, name);
+    if (sl && sl.once && name === prev) return;   // a play-once tune doesn't start again while we stay on the same part
     if (!sl || !sl.id) { prev = name; return stop(); }
     if (sl.id === 'keep') { prev = name; return; }
     prev = name;
-    list().then(function (ls) { var t = ls.find(function (x) { return x.id === sl.id; }); if (!t) return stop(); if (wanted === name) play(Object.assign({ name: t.name }, sl), true); });
+    list().then(function (ls) { var t = ls.find(function (x) { return x.id === sl.id; }); if (!t) return stop(); if (wanted === name) play(Object.assign({ name: t.name }, sl), !(sl.once || t.loop === false)); });
   }
   function unlock() {
     if (unlocked) return; var c = ctx(); if (!c) return;
@@ -131,9 +140,13 @@
     preview: function (id, start, end, name) { unlocked = true; ctx() && AC.resume(); wanted = null; return play({ id: id, start: start, end: end, name: name }, false); },
     stop: function () { wanted = null; stop(0.3); }, position: position, playing: function () { return !!cur; },
     toggle: function () { var c = cfg(); c.on = !c.on; saveCfg(c); applyVol(); return c.on; },
-    has: function () { var c = cfg(); return Object.keys(c.slots).some(function (k) { return c.slots[k] && c.slots[k].id; }); },
+    has: function () { var c = cfg(); return SLOTS.some(function (S) { var sl = slotOf(c, S[0]); return sl && sl.id && sl.id !== 'keep'; }); },
+    slot: function (name) { return slotOf(cfg(), name); },
+    // the waveform of a built-in tune, for the editor
+    peaks: function (id) { if (peakCache[id]) return Promise.resolve(peakCache[id]); return buffer(id).then(function (b) { peakCache[id] = peaksOf(b, 360); return peakCache[id]; }); },
+    // the welcome jingle: once per visit, only for the person running the game (not on teachers' scanners)
+    opening: function (ok) { if (!ok) return; try { if (sessionStorage.getItem('gc-opened')) return; sessionStorage.setItem('gc-opened', '1'); } catch (e) { return; } var c = cfg(); if (c.autoplay === false || document.body.dataset.view === 'screen') return; scene('welcome', 1); },
     unlocked: function () { return unlocked; }, refresh: ui
   };
-  // the opening track: starts with the first click on the site, if it's set up
-  setTimeout(function () { var c = cfg(); if (c.autoplay && c.slots.welcome && c.slots.welcome.id && document.body.dataset.view !== 'screen') scene('welcome', 1); }, 600);
+
 })();

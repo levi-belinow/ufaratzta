@@ -21,12 +21,15 @@
   }
   function apply(s) {
     var t = pal(s);
+    try { localStorage.setItem('ufz-pal', JSON.stringify(t)); } catch (e) { }
     root.style.setProperty('--b1', t.b1); root.style.setProperty('--b2', t.b2); root.style.setProperty('--acc', t.acc);
     var meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = t.b1;
     applyMode();
   }
   if (window.matchMedia) try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyMode); } catch (e) { }
   applyMode();
+  // the last colours this device used, straight away, so nothing changes colour once the school's settings arrive
+  try { var c = JSON.parse(localStorage.getItem('ufz-pal') || 'null'); if (c && c.b1) { root.style.setProperty('--b1', c.b1); root.style.setProperty('--b2', c.b2); root.style.setProperty('--acc', c.acc); } } catch (e) { }
   window.Theme = { P: P, apply: apply, pal: pal, getMode: getMode, setMode: setMode };
 })();
 
@@ -45,30 +48,55 @@
   S.ready = function () { return !!(S.ctx && S.ctx.state === 'running'); };
   addEventListener('pointerdown', function () { if (S.on) S.wake(); }, true);
   addEventListener('keydown', function () { if (S.on) S.wake(); }, true);
-  function tone(f, t, d, type, vol, f2) {
+  function tone(f, t, d, type, vol, f2, a) {
     var c = S.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.18, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + 0.05);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol || 0.18, t + (a || 0.012)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(S.out()); o.start(t); o.stop(t + d + 0.05); return o;
   }
-  var N = { C4: 261.6, E4: 329.6, G4: 392, A4: 440, C5: 523.3, D5: 587.3, E5: 659.3, G5: 784, A5: 880, C6: 1046.5, E6: 1318.5 };
+  var nbuf = null;
+  function noise(t, d, vol, type, f0, f1, q) {
+    var c = S.ctx; if (!nbuf) { nbuf = c.createBuffer(1, c.sampleRate, c.sampleRate); var x = nbuf.getChannelData(0); for (var i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; }
+    var src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); src.buffer = nbuf; f.type = type || 'bandpass'; f.Q.value = q || 1;
+    f.frequency.setValueAtTime(f0, t); if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + d);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.03, d / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    src.connect(f); f.connect(g); g.connect(S.out()); src.start(t, Math.random() * 0.5); src.stop(t + d + 0.05);
+  }
+  // a soft limiter so sounds never get harsh
+  S.out = function () { if (!S._out) { var c = S.ctx, k = c.createDynamicsCompressor(); k.threshold.value = -10; k.ratio.value = 4; k.connect(c.destination); S._out = k; } return S._out; };
+  function bell(f, t, v) { tone(f, t, 0.9, 'sine', v); tone(f * 2.76, t, 0.35, 'sine', v * 0.3); }
+  function xylo(f, t, v) { tone(f, t, 0.28, 'sine', v, null, 0.003); tone(f * 4, t, 0.06, 'sine', v * 0.25, null, 0.002); }
+  var N = { C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, G4: 392, A4: 440, B4: 493.9, C5: 523.3, D5: 587.3, E5: 659.3, F5: 698.5, G5: 784, A5: 880, B5: 987.8, C6: 1046.5, D6: 1174.7, E6: 1318.5, G6: 1568 };
   S.play = function (name) {
     if (!S.on || !S.ready()) return;
-    var t = S.ctx.currentTime;
+    var t = S.ctx.currentTime + 0.01;
     switch (name) {
-      case 'open': tone(N.C5, t, 0.12, 'triangle', 0.14); tone(N.E5, t + 0.08, 0.12, 'triangle', 0.14); tone(N.G5, t + 0.16, 0.25, 'triangle', 0.16); break;
-      case 'tick': tone(1400, t, 0.05, 'square', 0.05); break;
-      case 'close': tone(N.G4, t, 0.15, 'sawtooth', 0.06, 300); tone(200, t + 0.12, 0.25, 'triangle', 0.12); break;
-      case 'reveal': [N.C5, N.E5, N.G5, N.C6].forEach(function (f, i) { tone(f, t + i * 0.09, 0.35, 'triangle', 0.16); }); tone(N.E6, t + 0.4, 0.6, 'sine', 0.1); break;
-      case 'coin': tone(N.A5, t, 0.08, 'square', 0.08); tone(N.E6, t + 0.08, 0.3, 'square', 0.08); break;
-      case 'minus': tone(220, t, 0.25, 'sawtooth', 0.08, 140); break;
-      case 'scan': tone(N.E6, t, 0.06, 'sine', 0.1); break;
-      case 'board': tone(N.G4, t, 0.1, 'triangle', 0.12); tone(N.C5, t + 0.1, 0.1, 'triangle', 0.12); tone(N.E5, t + 0.2, 0.3, 'triangle', 0.14); break;
-      case 'spin': tone(900 + Math.random() * 300, t, 0.04, 'square', 0.04); break;
-      case 'ding': tone(N.C6, t, 0.5, 'sine', 0.18); tone(N.G5, t, 0.5, 'triangle', 0.08); break;
-      case 'fanfare':
-        [[N.C5, 0, 0.18], [N.C5, 0.18, 0.12], [N.C5, 0.3, 0.12], [N.E5, 0.42, 0.3], [N.C5, 0.72, 0.18], [N.E5, 0.9, 0.18], [N.G5, 1.08, 0.7]].forEach(function (n) { tone(n[0], t + n[1], n[2] + 0.05, 'triangle', 0.17); tone(n[0] / 2, t + n[1], n[2] + 0.05, 'sine', 0.08); });
+      case 'open':    // a new question: whoosh up, then a bubbly pop and a chime
+        noise(t, 0.32, 0.12, 'bandpass', 500, 4000, 0.8);
+        tone(500, t + 0.24, 0.12, 'sine', 0.18, 1100); bell(N.G5, t + 0.32, 0.12); bell(N.C6, t + 0.4, 0.12); break;
+      case 'tick': tone(1600, t, 0.04, 'square', 0.045); noise(t, 0.03, 0.06, 'highpass', 5000); break;
+      case 'close':   // time's up: a cartoon "boing" and a ding-dong
+        var o = tone(420, t, 0.45, 'sine', 0.16, 160); var l = S.ctx.createOscillator(), lg = S.ctx.createGain(); l.frequency.value = 14; lg.gain.value = 35; l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + 0.5);
+        bell(N.E5, t + 0.42, 0.16); bell(N.C5, t + 0.72, 0.16); break;
+      case 'reveal':  // a short drumroll, then "ta-da!"
+        for (var i = 0; i < 12; i++) noise(t + i * 0.045, 0.05, 0.05 + i * 0.006, 'bandpass', 1800, null, 0.8);
+        [N.C5, N.E5, N.G5, N.C6].forEach(function (f) { tone(f, t + 0.58, 0.7, 'sawtooth', 0.035); tone(f, t + 0.58, 0.8, 'triangle', 0.07); });
+        tone(N.G4, t + 0.48, 0.1, 'triangle', 0.08); bell(N.E6, t + 0.62, 0.08); bell(N.G6, t + 0.72, 0.06); break;
+      case 'coin': tone(N.B5, t, 0.08, 'square', 0.07); tone(N.E6, t + 0.08, 0.32, 'square', 0.07); break;
+      case 'minus':   // a playful "wah-wah"
+        [[N.G4, 0], [N.F4 * 0.97, 0.28], [N.E4 * 0.95, 0.56]].forEach(function (n, k) { var w = tone(n[0], t + n[1], k === 2 ? 0.6 : 0.26, 'sawtooth', 0.06, k === 2 ? n[0] * 0.85 : null); });
         break;
+      case 'scan': tone(N.E6, t, 0.06, 'sine', 0.1); tone(N.G6, t + 0.05, 0.08, 'sine', 0.07); break;
+      case 'board':   // swoosh and a happy xylophone run
+        noise(t, 0.35, 0.1, 'bandpass', 3000, 400, 0.7);
+        [N.C5, N.D5, N.E5, N.G5, N.A5, N.C6].forEach(function (f, k) { xylo(f, t + 0.18 + k * 0.06, 0.16); }); bell(N.E6, t + 0.6, 0.08); break;
+      case 'spin': tone(900 + Math.random() * 300, t, 0.04, 'square', 0.04); break;
+      case 'ding': bell(N.C6, t, 0.2); bell(N.G6, t + 0.08, 0.1); break;
+      case 'fanfare': // the winners: trumpet-ish fanfare with sparkles
+        [[N.G4, 0, 0.16], [N.C5, 0.16, 0.16], [N.E5, 0.32, 0.16], [N.G5, 0.48, 0.4], [N.E5, 0.92, 0.16], [N.G5, 1.08, 0.9]].forEach(function (n) {
+          tone(n[0], t + n[1], n[2] + 0.06, 'sawtooth', 0.05); tone(n[0], t + n[1], n[2] + 0.08, 'triangle', 0.1); tone(n[0] / 2, t + n[1], n[2] + 0.08, 'sine', 0.06);
+        });
+        [N.C6, N.E6, N.G6].forEach(function (f, k) { bell(f, t + 1.1 + k * 0.1, 0.07); }); noise(t + 1.08, 1.2, 0.05, 'highpass', 6000); break;
     }
   };
 })();

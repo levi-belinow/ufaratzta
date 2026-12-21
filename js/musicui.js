@@ -45,9 +45,9 @@
       '<label class="rowx" style="margin:0;color:var(--ink);font-weight:700">Volume <input type="range" id="mvol" min="0" max="1" step="0.05" style="width:160px;min-height:0"></label>' +
       '<label class="chk" style="margin:0"><input type="checkbox" id="mauto"><span>Start the opening music when the site opens</span></label></div>' +
       '<div id="mdrop"></div><p class="small muted" id="mmsg" style="margin:6px 0 0"></p>' +
-      '<h3 style="margin-top:16px">Your songs</h3><div class="list" id="mlist"></div>' +
+      '<h3 style="margin-top:16px">Songs</h3><div class="list" id="mlist"></div>' +
       '<h3 style="margin-top:18px">What plays when</h3><div class="stack" id="mslots"></div>' +
-      '<div class="rowx end" style="margin-top:14px"><button class="btn" data-close>Done</button></div>', function (box) {
+      '<div class="rowx end" style="margin-top:14px"><button class="btn ghost" id="mreset">Reset to built-in music</button><button class="btn" data-close>Done</button></div>', function (box) {
       box.classList.add('wide');
       var c = Music.cfg(), cleanups = [];
       $$('#mon button', box).forEach(function (b) { b.classList.toggle('on', (b.dataset.v === '1') === c.on); b.onclick = function () { c = Music.cfg(); c.on = b.dataset.v === '1'; Music.saveCfg(c); $$('#mon button', box).forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
@@ -62,28 +62,30 @@
         cleanups.forEach(function (f) { f(); }); cleanups = [];
         Music.list().then(function (ls) {
           c = Music.cfg();
-          $('#mlist', box).innerHTML = ls.length ? ls.map(function (t) { return '<div class="item"><span class="mic" aria-hidden="true">♫</span><b class="grow" dir="auto">' + esc(t.name) + '</b><span class="small muted">' + mmss(t.duration) + '</span><button class="btn sm ghost" data-pl="' + t.id + '">▶</button><button class="x" data-del="' + t.id + '" aria-label="Delete song">✕</button></div>'; }).join('') : '<p class="small muted">No songs yet.</p>';
+          $('#mlist', box).innerHTML = ls.map(function (t) { return '<div class="item"><span class="mic' + (t.builtin ? ' bi' : '') + '" aria-hidden="true">' + (t.builtin ? '★' : '♫') + '</span><b class="grow" dir="auto">' + esc(t.name) + (t.builtin ? ' <span class="pill" style="font-size:11px">built-in</span>' : '') + '</b><span class="small muted">' + mmss(t.duration) + '</span><button class="btn sm ghost" data-pl="' + t.id + '">▶</button>' + (t.builtin ? '<span style="width:32px"></span>' : '<button class="x" data-del="' + t.id + '" aria-label="Delete song">✕</button>') + '</div>'; }).join('') + (ls.some(function (t) { return !t.builtin; }) ? '' : '<p class="small muted" style="margin:6px 0 0">Drop your own songs above to use them instead.</p>');
           $$('[data-pl]', box).forEach(function (b) { b.onclick = function () { if (Music.playing()) { Music.stop(); b.textContent = '▶'; return; } var t = ls.find(function (x) { return x.id === b.dataset.pl; }); Music.preview(t.id, 0, 0, t.name); b.textContent = '■'; }; });
           $$('[data-del]', box).forEach(function (b) { b.onclick = function () { var t = ls.find(function (x) { return x.id === b.dataset.del; }); A.confirm('Delete “' + t.name + '” from this computer?', 'Delete', function () { Music.remove(t.id).then(draw); }); }; });
           var sb = $('#mslots', box); sb.innerHTML = '';
           Music.SLOTS.forEach(function (S) {
-            var sl = c.slots[S[0]] || {}, row = document.createElement('div'); row.className = 'mslot';
+            var sl = Music.slot(S[0]) || {}, row = document.createElement('div'); row.className = 'mslot';
             row.innerHTML = '<div class="spread" style="gap:10px;flex-wrap:wrap"><div><b>' + S[1] + '</b><div class="small muted">' + S[2] + '</div></div><select style="width:auto;min-width:220px;max-width:100%">' +
               '<option value="">— Silence —</option>' + (S[0] !== 'welcome' ? '<option value="keep"' + (sl.id === 'keep' ? ' selected' : '') + '>Keep the music that’s playing</option>' : '') +
-              ls.map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>♫ ' + esc(t.name) + '</option>'; }).join('') + '</select></div><div class="seg-ed"></div>';
-            row.querySelector('select').onchange = function (e) { c = Music.cfg(); c.slots[S[0]] = e.target.value ? { id: e.target.value, start: 0, end: 0 } : null; Music.saveCfg(c); draw(); };
+              ls.map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>' + (t.builtin ? '★ ' : '♫ ') + esc(t.name) + '</option>'; }).join('') + '</select></div><div class="seg-ed"></div>';
+            row.querySelector('select').onchange = function (e) { c = Music.cfg(); var v = e.target.value, tt = ls.find(function (x) { return x.id === v; }); c.slots[S[0]] = v ? { id: v, start: 0, end: 0, once: !!(tt && tt.loop === false) } : null; Music.saveCfg(c); draw(); };
             sb.appendChild(row);
             var tr = ls.find(function (t) { return t.id === sl.id; });
-            if (tr) cleanups.push(segEditor(row.querySelector('.seg-ed'), tr, sl, function (s, e) { c = Music.cfg(); c.slots[S[0]] = { id: tr.id, start: Math.round(s * 10) / 10, end: Math.round(e * 10) / 10 }; Music.saveCfg(c); }));
+            if (tr && !tr.peaks) { var ed = row.querySelector('.seg-ed'); ed.innerHTML = '<p class="small muted">Loading…</p>'; Music.peaks(tr.id).then(function (pk) { tr.peaks = pk; cleanups.push(segEditor(ed, tr, sl, function (s1, e1) { c = Music.cfg(); c.slots[S[0]] = { id: tr.id, start: Math.round(s1 * 10) / 10, end: Math.round(e1 * 10) / 10, once: !!sl.once }; Music.saveCfg(c); })); }); }
+            else if (tr) cleanups.push(segEditor(row.querySelector('.seg-ed'), tr, sl, function (s, e) { c = Music.cfg(); c.slots[S[0]] = { id: tr.id, start: Math.round(s * 10) / 10, end: Math.round(e * 10) / 10 }; Music.saveCfg(c); }));
           });
         });
       }
+      $('#mreset', box).onclick = function () { c = Music.cfg(); c.slots = {}; Music.saveCfg(c); A.note('Back to GishmaCard’s built-in music'); draw(); };
       draw();
     });
   };
   A.musicPanel = function () {
-    var n = Music.SLOTS.filter(function (S) { var sl = Music.cfg().slots[S[0]]; return sl && sl.id && sl.id !== 'keep'; }).length;
+    var n = Music.SLOTS.filter(function (S) { var sl = Music.slot(S[0]); return sl && sl.id && sl.id !== 'keep'; }).length;
     return '<div class="panel"><div class="eyebrow">Fun</div><h3>🎵 Music</h3><p class="small muted">Drop in songs and choose what plays before the game, during questions, on the leaderboard and for the winners — even just the part of a song you like. Saved on this computer.</p>' +
-      '<div class="rowx"><button class="btn" id="musicBtn">' + (n ? 'Edit music' : 'Set up music') + '</button>' + (n ? '<span class="small muted">' + n + ' part' + (n > 1 ? 's' : '') + ' of the game have music</span>' : '') + '</div></div>';
+      '<div class="rowx"><button class="btn" id="musicBtn">Choose the music</button><span class="small muted">' + (n ? n + ' parts of the game have music — GishmaCard’s own tunes unless you pick yours' : 'Music is off for every part') + '</span></div></div>';
   };
 })();
