@@ -637,3 +637,24 @@ html.splashing #splash{display:grid}
 @keyframes mtapBob{50%{transform:translateX(-50%) translateY(-5px)}}
 @media(max-width:760px){.mtap{bottom:calc(100px + env(safe-area-inset-bottom))}}
 @media (prefers-reduced-motion:reduce){.mtap{animation:none}}
+/* ⚡ Quick game */
+.quickbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border-radius:18px;background:linear-gradient(90deg,rgba(255,213,74,.22),rgba(255,213,74,.06));border:1.5px solid rgba(232,164,0,.35)}
+.quickq .btn{justify-content:space-between;gap:14px;width:100%}
+/* 🔥 streak shout-out on the projector */
+.hot{position:fixed;inset:0;z-index:120;display:grid;place-items:center;pointer-events:auto;background:radial-gradient(circle at 50% 50%,rgba(150,45,0,.9),rgba(10,8,28,.94) 68%);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:fade .3s both;cursor:pointer}
+.hot.out{opacity:0;transition:opacity .45s}
+.hot-in{text-align:center;color:#fff;padding:24px 34px;max-width:min(1100px,92vw);animation:hotPop .7s cubic-bezier(.2,1.6,.4,1) both}
+.hot .flames{display:flex;justify-content:center;gap:4px;font-size:clamp(60px,9vw,130px);line-height:1;filter:drop-shadow(0 10px 30px rgba(255,90,0,.6))}
+.hot .flames i{font-style:normal;display:inline-block;animation:flick 1s ease-in-out infinite}
+.hot .flames i:nth-child(2){font-size:1.3em;animation-delay:.15s}.hot .flames i:nth-child(3){animation-delay:.3s}
+.hot .ht{font-family:'Lilita One','Fredoka',system-ui,sans-serif;font-size:clamp(56px,8.5vw,128px);line-height:1;margin-top:6px;background:linear-gradient(180deg,#FFF3A8,#FFB300 45%,#FF5A1F);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 0 rgba(120,30,0,.55))}
+.hot .hsub{font-size:clamp(22px,2.6vw,38px);font-weight:800;margin-top:10px;opacity:.95}
+.hot .hchips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:18px}
+.hot .hchips span{display:inline-flex;align-items:center;gap:8px;padding:8px 18px;border-radius:999px;background:rgba(255,170,60,.18);border:1.5px solid rgba(255,200,80,.5);font-size:clamp(18px,2vw,28px);font-weight:700;animation:rise2 .5s both}
+.hot .hchips span:nth-child(n){animation-delay:calc(.5s + var(--i,0) * .06s)}
+.hot .hchips .dot{width:14px;height:14px;border-radius:50%;display:inline-block}
+.hot .hchips b{color:#FFD54A}
+.hot .hchips .more{background:none;border-style:dashed}
+@keyframes hotPop{0%{transform:scale(.3) rotate(-6deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes flick{0%,100%{transform:translateY(0) scale(1) rotate(-3deg)}50%{transform:translateY(-8px) scale(1.08) rotate(3deg)}}
+@media (prefers-reduced-motion:reduce){.hot-in,.hot .flames i,.hot .hchips span{animation:none}}
