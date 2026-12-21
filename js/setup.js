@@ -17,21 +17,23 @@
             return;
           }
           var steps = [
-            { t: 'Add your classes', d: st.length ? A.S.classes.length + ' classes · ' + st.length + ' students' : 'Paste in the names — each class is a team', href: 'classes', done: st.length > 0 },
-            { t: s.printedAt && !s.cardsV2 ? 'Reprint the cards' : 'Print the cards', d: s.printedAt && !s.cardsV2 ? 'New portrait layout — ב is now on the left. Old cards won’t scan right.' : s.printedAt ? 'Printed ' + new Date(s.printedAt).toLocaleDateString() : 'Hebrew names, colours and shapes', href: 'classes', done: !!(s.printedAt && s.cardsV2) },
-            { t: 'Write a quiz', d: A.S.quizzes.length ? A.S.quizzes.length + ' quizzes ready' : 'Hebrew or English, your fonts', href: 'quizzes', done: A.S.quizzes.length > 0 },
+            { t: 'Add your classes', d: st.length ? A.S.classes.length + ' classes · ' + st.length + ' students' : 'Import the list from the office, or type the names', href: 'classes', act: 'classes', done: st.length > 0 },
+            { t: s.printedAt && !s.cardsV2 ? 'Reprint the cards' : 'Print the cards', d: s.printedAt && !s.cardsV2 ? 'New portrait layout — ב is now on the left. Old cards won’t scan right.' : s.printedAt ? 'Printed ' + new Date(s.printedAt).toLocaleDateString() : 'Hebrew names, colours and shapes', href: 'classes', act: st.length ? 'print' : 'classes', done: !!(s.printedAt && s.cardsV2) },
+            { t: 'Write a quiz', d: A.S.quizzes.length ? A.S.quizzes.length + ' quizzes ready' : 'Hebrew or English, your fonts', href: 'quizzes', act: 'quiz', done: A.S.quizzes.length > 0 },
             { t: 'Play!', d: A.S.games.length ? A.S.games.length + ' games played' : 'Bonuses, streaks, leaderboard', href: 'play', done: A.S.games.length > 0 }
           ];
           var doneN = steps.filter(function (x) { return x.done; }).length;
           var hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
           var tile = function (k, ic, t, d, cls, href) { return '<a class="mtile ' + (cls || '') + '" ' + (href ? 'href="#' + href + '"' : 'href="#home" data-go="' + k + '"') + '><span class="mi" aria-hidden="true">' + ic + '</span><b>' + t + '</b><span>' + d + '</span></a>'; };
-          var mtiles = live
-            ? [tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('music', '🎵', 'Music', A.styleName ? A.styleName() : 'Styles & songs'), tile('newgame', '＋', 'New game', 'End or keep this one'), tile('', '❓', 'Quizzes', A.S.quizzes.length + ' ready', '', 'quizzes'), tile('', '👥', 'Classes', st.length + ' students', '', 'classes')]
-            : [tile('quick', '⚡', 'Quick game', 'Every class, your usual settings — tap and play', 'wide gold'), tile('', '▶', 'Start a game', 'Choose quiz & classes', '', 'play'), tile('imp', '⇪', 'Import a quiz', 'Excel, Word or CSV'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('music', '🎵', 'Music', A.styleName ? A.styleName() : 'Styles & songs'), tile('', '👥', 'Classes', st.length ? st.length + ' students' : 'Add your students', '', 'classes')];
+          var nq = A.S.quizzes.length, sn = A.styleName ? A.styleName() : 'Styles & songs';
+          var mtiles = (live
+            ? [tile('', '🖥️', 'Projector', 'The big screen', 'big blue', 'screen'), tile('newgame', '＋', 'New game', 'End or keep this one', 'big')]
+            : [tile('', '＋', 'New game', 'Pick a quiz — or Quick game', 'big gold', 'play'), tile('', '🖥️', 'Projector', 'The big screen', 'big blue', 'screen')])
+            .concat([tile('', '❓', 'Quizzes', nq ? nq + ' ready · write or import' : 'Write or import', '', 'quizzes'), tile('', '👥', 'Classes & cards', st.length ? st.length + ' students · print cards' : 'Names, photos, printing', '', 'classes'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('music', '🎵', 'Music', sn)]);
           var mhome = '<div class="mhome"><div class="mhello"><b>' + hello + '</b>' + (s.school ? '<span dir="auto">' + esc(s.school) + '</span>' : '') + '</div>' +
             (live ? '<a class="mlive" href="#play"><span class="pill live">Live</span><b dir="auto">' + esc(live.title) + '</b><span class="small">Question ' + (live.q + 1) + ' of ' + live.questions.length + ' · ' + A.phaseName(live.phase) + '</span><span class="btn gold big">▶ Continue the game</span></a>' : '') +
             '<div class="mgrid">' + mtiles.join('') + (A.cloud ? tile('invite', '👥', 'Invite teachers', 'Send the scanner link', 'wide soft') : '') + '</div>' +
-            (doneN < 4 && !live ? '<div class="msetup"><div class="spread"><b>Getting started</b><span class="small muted">' + doneN + ' of 4 done</span></div>' + steps.map(function (x, i) { return '<a href="#' + x.href + '" class="' + (x.done ? 'done' : '') + '"><span class="ck">' + (x.done ? '✓' : i + 1) + '</span><span class="grow">' + esc(x.t) + '</span><span aria-hidden="true">›</span></a>'; }).join('') + '</div>' : '') + '</div>';
+            (doneN < 4 && !live ? '<div class="msetup"><div class="spread"><b>Getting started</b><span class="small muted">' + doneN + ' of 4 done</span></div>' + steps.map(function (x, i) { return '<a href="#' + x.href + '" class="' + (x.done ? 'done' : '') + '"' + (!x.done && x.act ? ' data-step="' + x.act + '"' : '') + '><span class="ck">' + (x.done ? '✓' : i + 1) + '</span><span class="grow">' + esc(x.t) + '</span><span aria-hidden="true">›</span></a>'; }).join('') + '</div>' : '') + '</div>';
           el.innerHTML = mhome +
             '<section class="hero"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +
             '<div class="eyebrow" style="color:var(--acc)">' + (live ? 'A game is live' : doneN === 4 ? 'All set' : 'Getting started · ' + doneN + ' of 4 done') + '</div>' +
@@ -41,9 +43,9 @@
               : '<div class="rowx"><a class="btn gold big" href="#play">Start a game</a><button class="btn white big" id="quickHome">⚡ Quick game</button></div><div class="rowx" style="margin-top:10px"><button class="btn glass" id="impQuizHome">⇪ Import a quiz</button><a class="btn glass" href="#screen">Projector screen</a>' + A.installHtml() + '</div>') +
             (live ? '' : '<div class="progress" aria-label="Setup progress"><i style="width:' + (doneN * 25) + '%"></i></div>') +
             '</div><div aria-hidden="true" style="display:grid;place-items:center"><canvas id="heroCard" class="cardprev float" style="max-width:250px;transform:rotate(-5deg)"></canvas></div></section>' +
-            '<div class="steps">' + steps.map(function (x, i) {
-              return '<a class="step' + (x.done ? ' done' : '') + '" href="#' + x.href + '">' + (x.done ? '<span class="L L' + i + '"><i>✓</i></span>' : A.Lb(i)) + '<span><b>' + esc(x.t) + '</b><span class="small muted">' + esc(x.d) + '</span></span></a>';
-            }).join('') + '</div>' +
+            (doneN === 4 ? '' : '<div class="steps">' + steps.map(function (x, i) {
+              return '<a class="step' + (x.done ? ' done' : '') + '" href="#' + x.href + '"' + (!x.done && x.act ? ' data-step="' + x.act + '"' : '') + '>' + (x.done ? '<span class="L L' + i + '"><i>✓</i></span>' : A.Lb(i)) + '<span><b>' + esc(x.t) + '</b><span class="small muted">' + esc(x.d) + '</span></span></a>';
+            }).join('') + '</div>') +
             (A.cloud ? '<div class="panel invpanel" style="margin-top:18px"><div class="two"><div><div class="eyebrow">For your teachers</div><h3>Invite them to scan</h3><p class="small muted">Send this link. It opens the scanner on their phone — no account or password. They can scan, but only you can run the game.</p>' +
               '<div class="rowx"><input readonly id="tlink" value="' + esc(A.link('scan')) + '" style="flex:1;min-width:220px"><button class="btn sm" id="tcopy">Copy link</button></div>' +
               '<p class="small muted" style="margin-top:12px">For the projector computer: <a href="' + esc(A.link('screen')) + '">screen link</a> · <button class="btn sm ghost" id="scopy">Copy</button></p></div>' +
@@ -62,6 +64,13 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           if ($('#newGame', el)) $('#newGame', el).onclick = A.newGame;
+          $$('[data-step]', el).forEach(function (a) {
+            a.onclick = function (e) {
+              e.preventDefault(); var k = a.dataset.step;
+              if (k === 'quiz') return A.newQuiz();
+              A.pendingAct = k === 'print' ? 'print' : 'import'; A.go('classes');
+            };
+          });
           if (A.bindMusicStyles) A.bindMusicStyles(el);
           $$('[data-go]', el).forEach(function (a) {
             a.onclick = function (e) {
@@ -236,6 +245,7 @@
           });
         }
         draw();
+        if (A.pendingAct) { var pa = A.pendingAct; A.pendingAct = null; setTimeout(function () { if (A.cur !== 'classes') return; if (pa === 'print' && A.allStudents().length) printDialog(); else if (pa === 'import') A.importStudents(); }, 60); }
         subs.push(A.on('classes', function () { if (A.cur !== 'classes') return; var f = document.activeElement; if (f && f.closest && f.closest('.panel') && (f.tagName === 'INPUT' || f.tagName === 'TEXTAREA')) return; draw(); }));
       },
       leave: function () { offAll(subs); }
