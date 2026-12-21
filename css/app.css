@@ -823,3 +823,4 @@ body[data-view=say] main > .spread:first-child > .rowx{display:flex;flex-wrap:wr
   body[data-view=say] main > .spread:first-child > .rowx > .btn{width:auto;flex:1}
 }
 .quickq .btn{white-space:normal;text-align:start;line-height:1.2;padding-top:10px;padding-bottom:10px}.quickq .btn .grow{min-width:0}.quickq .btn .small{flex:none}
+@media(min-width:761px) and (max-width:1420px){.school-pill{display:none!important}}
