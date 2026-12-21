@@ -623,3 +623,17 @@ body[data-view=screen] .mfoot{display:none}
 html.splashing #splash{display:grid}
 .loading{animation:fade .4s .45s both}
 .mic.bi{background:linear-gradient(135deg,#FFD54A,#E8A400);color:#1b1300}
+/* music window: Save bar that stays in view */
+.modal .box .mfoot{position:sticky;bottom:-24px;margin:16px -24px -24px;padding:12px 24px calc(14px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line,rgba(0,0,0,.08));gap:10px;flex-wrap:wrap;align-items:center;z-index:2;border-radius:0 0 26px 26px}
+.mfoot .grow{flex:1;min-width:120px}
+.mfoot.ask{background:#FFF7D6;animation:pop .3s var(--ease)}
+.mfoot .unsaved{color:#B45309;font-weight:800}
+.mwhere .ok{color:#047857;font-weight:700}.mwhere .warn{color:#B45309;font-weight:700}
+/* "Tap to turn on the music": while the browser holds the sound back */
+.mtap{white-space:nowrap;position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:210;display:flex;align-items:center;gap:8px;padding:12px 20px;border:0;border-radius:999px;background:#FFD54A;color:#1b1300;font-family:inherit;font-weight:800;font-size:16px;line-height:1;box-shadow:0 14px 34px -10px rgba(0,0,0,.45);cursor:pointer;animation:mtapIn .5s var(--ease) both,mtapBob 2.4s 1s ease-in-out infinite}
+.mtap span{font-size:20px}
+.mtap.out{opacity:0;transform:translateX(-50%) translateY(20px);transition:.3s;animation:none}
+@keyframes mtapIn{from{opacity:0;transform:translateX(-50%) translateY(30px)}}
+@keyframes mtapBob{50%{transform:translateX(-50%) translateY(-5px)}}
+@media(max-width:760px){.mtap{bottom:calc(100px + env(safe-area-inset-bottom))}}
+@media (prefers-reduced-motion:reduce){.mtap{animation:none}}
