@@ -23,9 +23,14 @@ service cloud.firestore {
         allow read, write: if signedIn();
       }
 
+      // students' photos: only the principal's account can see or change them
+      match /photos/{p} {
+        allow read, write: if isOwner(sid);
+      }
+
       // everything else: everyone with the school's link can read, only the principal can change
       match /{coll}/{doc} {
-        allow read: if signedIn();
+        allow read: if signedIn() && coll != 'photos';
         allow write: if isOwner(sid);
       }
     }
