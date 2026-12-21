@@ -824,7 +824,7 @@
           var k = G0 ? G0.id + ':' + G0.q + ':' + G0.phase : 'none';
           if (phaseKey !== null && k !== phaseKey) { var oh = document.getElementById('hot'); if (oh) oh.remove(); clearTimeout(hotT); }
           if (phaseKey !== null && k !== phaseKey && G0 && G0.phase === 'reveal' && G0.last && G0.last.q === G0.q && G0.last.hot) hotT = setTimeout(function () { showHot(g()); }, 1700);
-          if (window.Music) Music.scene(A.S.say ? null : !G0 ? 'welcome' : ({ lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2);
+          if (window.Music) Music.scene(A.S.say ? null : !G0 ? 'welcome' : ({ lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2, G0 ? G0.q || 0 : 0);
           if (phaseKey !== null && k !== phaseKey && G0) {
             Snd.play({ open: 'open', closed: 'close', reveal: 'reveal', board: 'board', end: 'fanfare', lobby: 'open' }[G0.phase]);
           }

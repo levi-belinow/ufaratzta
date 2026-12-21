@@ -362,7 +362,7 @@
     slots = slots || {};
     if (!Object.keys(slots).length) return 'classic';
     var hit = null;
-    STYLES.forEach(function (st) { var want = styleSlots(st.id); if (PARTS.every(function (p) { var a = slots[p] || (st.id === 'classic' ? defaults[p] : null); return a && a.id === want[p].id && !(+a.start) && !(+a.end); }) && (!slots.board || slots.board.id === 'keep')) hit = st.id; });
+    STYLES.forEach(function (st) { var want = styleSlots(st.id); if (PARTS.every(function (p) { var a = slots[p] || (st.id === 'classic' ? defaults[p] : null); return a && a.id === want[p].id && !(+a.start) && !(+a.end) && !(a.rot && a.rot.length); }) && (!slots.board || slots.board.id === 'keep')) hit = st.id; });
     return hit;
   }
   var defaults = { welcome: { id: 'bi:opening', once: true }, lobby: { id: 'bi:lobby' }, question: { id: 'bi:think' }, reveal: { id: 'bi:board' }, board: { id: 'keep' }, end: { id: 'bi:win' } };

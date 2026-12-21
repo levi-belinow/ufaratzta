@@ -22,6 +22,10 @@
   /* ---------- settings: this device + the school ---------- */
   var sdb = null, canWrite = false, songsOK = false, shared = null, sharedReady = true;
   function slotOf(c, name) { if (c.slots && Object.prototype.hasOwnProperty.call(c.slots, name)) return c.slots[name]; return window.Tunes ? Tunes.defaults[name] || null : null; }
+  // a part can take turns between up to 5 tracks: the 1st time track 1, the 2nd time track 2 … then back to track 1
+  function turnsOf(sl) { if (!sl || !sl.id || sl.id === 'keep') return sl ? [sl] : []; return [sl].concat((sl.rot || []).filter(function (r) { return r && r.id && r.id !== 'keep'; }).map(function (r) { return { id: r.id, start: r.start || 0, end: r.end || 0 }; })); }
+  function pickTurn(sl, n) { var all = turnsOf(sl); if (all.length < 2) return sl; return all[((n || 0) % all.length + all.length) % all.length]; }
+  function slotIds(sl) { return turnsOf(sl).map(function (x) { return x.id; }).filter(function (id) { return id && id !== 'keep'; }); }
   function local() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
   function cfg() {
     var c = Object.assign({ on: true, vol: 0.7, autoplay: true, slots: {} }, local());
@@ -118,7 +122,7 @@
   }
 
   /* ---------- audio engine ---------- */
-  var AC = null, master = null, cur = null, bufs = {}, unlocked = false, wanted = null, prev = null, chan = null, TAB = Math.random().toString(36).slice(2), prio = 1, onceFor = null;
+  var AC = null, master = null, cur = null, bufs = {}, unlocked = false, wanted = null, wantedN = 0, prev = null, chan = null, TAB = Math.random().toString(36).slice(2), prio = 1, onceFor = null;
   function ctx() {
     if (!AC) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; AC = new C(); master = AC.createGain(); master.connect(AC.destination); applyVol(); }
     return AC;
@@ -158,12 +162,12 @@
   function stop(sec) { var o = cur; cur = null; fadeOut(o, sec == null ? 0.9 : sec); ui(); }
   function position() { if (!cur || !cur.src || !AC) return null; var t = AC.currentTime - cur.t0, len = cur.e - cur.s; return { key: cur.key, at: cur.s + (cur.loop ? t % len : Math.min(t, len)) }; }
 
-  function scene(name, p) {
+  function scene(name, p, n) {
     prio = p || 1;
-    wanted = name;
+    wanted = name; if (arguments.length > 2) wantedN = n;
     var c = cfg();
     if (!name) { prev = null; tapHint(false); return stop(); }
-    var sl = slotOf(c, name);
+    var sl = pickTurn(slotOf(c, name), wantedN);
     if (!unlocked) { tapHint(!!(c.on && sl && sl.id && sl.id !== 'keep')); tryAuto(); return; }   // browsers need one tap or click first
     if (!sharedReady) return;   // wait for the school's choices
     if (sl && sl.once && name === prev) return;   // a play-once tune doesn't start again while we stay on the same part
@@ -173,18 +177,18 @@
     var once = onceFor === name; onceFor = null;
     list().then(function (ls) { var t = ls.find(function (x) { return x.id === sl.id; }); if (!t) return stop(); if (wanted === name) play(Object.assign({ name: t.name }, sl), !(once || sl.once || t.loop === false)); });
   }
-  function becameUnlocked() { if (unlocked) return; unlocked = true; tapHint(false); if (wanted) scene(wanted, prio); setTimeout(warm, 1500); }
+  function becameUnlocked() { if (unlocked) return; unlocked = true; tapHint(false); if (wanted) scene(wanted, prio, wantedN); setTimeout(warm, 1500); }
   // get the chosen tunes ready ahead of time (they're composed on this device), one after another
   var warming = null;
   function warm() {
     if (!unlocked || warming) return;
-    var c = cfg(), ids = SLOTS.map(function (S) { var sl = slotOf(c, S[0]); return sl && /^bi:/.test(sl.id) ? sl.id : null; }).filter(Boolean);
+    var c = cfg(), ids = [].concat.apply([], SLOTS.map(function (S) { return slotIds(slotOf(c, S[0])); })).filter(function (id, i, a) { return /^bi:/.test(id) && a.indexOf(id) === i; });
     warming = ids.reduce(function (p, id) { return p.then(function () { return buffer(id).catch(function () { }); }).then(function () { return new Promise(function (r) { setTimeout(r, 120); }); }); }, Promise.resolve()).then(function () { warming = null; });
   }
   // this device, another tab: Music settings changed there (when not connected to the school's database)
   addEventListener('storage', function (e) {
     if (e.key !== KEY || sdb) return;
-    if (wanted) { prev = null; if (unlocked) scene(wanted, prio); }
+    if (wanted) { prev = null; if (unlocked) scene(wanted, prio, wantedN); }
     warm(); emitStyle();
   });
   function tryAuto() {   // some browsers let a site play sound right away (for example, a site you use a lot); try it
@@ -241,7 +245,11 @@
   }
   function remove(id) {
     var c = cfg(), touched = false;
-    Object.keys(c.slots).forEach(function (k) { if (c.slots[k] && c.slots[k].id === id) { delete c.slots[k]; touched = true; } });
+    Object.keys(c.slots).forEach(function (k) {
+      var sl = c.slots[k]; if (!sl) return;
+      if (sl.rot && sl.rot.some(function (r) { return r && r.id === id; })) { sl.rot = sl.rot.filter(function (r) { return r && r.id !== id; }); touched = true; }
+      if (sl.id === id) { var nx = (sl.rot || [])[0]; if (nx) c.slots[k] = Object.assign({}, nx, { rot: sl.rot.slice(1) }); else delete c.slots[k]; touched = true; }
+    });
     if (touched) saveCfg(c);
     if (cur && cur.key.indexOf(id + '|') === 0) stop(0.3);
     delete bufs[id]; localCache = null;
@@ -268,9 +276,9 @@
       sharedReady = true;
       // first time on the school: bring up the choices made on this device before
       if (!shared && canWrite && first) { var l = local(); if (l.slots && Object.keys(l.slots).length) saveCfg(Object.assign(cfg(), { slots: l.slots, autoplay: l.autoplay !== false })); }
-      if (unlocked && wanted) scene(wanted, prio);
+      if (unlocked && wanted) scene(wanted, prio, wantedN);
       prefetch(); changed(); emitStyle();
-    }, function (e) { console.warn('music settings', e); sharedReady = true; if (unlocked && wanted) scene(wanted, prio); });
+    }, function (e) { console.warn('music settings', e); sharedReady = true; if (unlocked && wanted) scene(wanted, prio, wantedN); });
     if (!songsOK) return;
     sdb.collection('music').onSnapshot(function (snap) {
       var next = {}; snap.docs.forEach(function (d) { next[d.id] = d.data(); });
@@ -296,7 +304,7 @@
     var c = cfg();
     locals().then(function (ls) {
       var have = {}; ls.forEach(function (t) { have[t.id] = 1; });
-      Object.keys(c.slots).forEach(function (k) { var sl = c.slots[k]; if (sl && sl.id && remote[sl.id] && !have[sl.id]) download(sl.id).catch(function () { }); });
+      Object.keys(c.slots).forEach(function (k) { slotIds(c.slots[k]).forEach(function (id) { if (remote[id] && !have[id]) download(id).catch(function () { }); }); });
     });
   }
 
@@ -307,14 +315,14 @@
     stop: function () { wanted = null; stop(0.3); }, position: position, playing: function () { return !!cur; },
     toggle: function () { var c = cfg(); c.on = !c.on; saveLocal(c); applyVol(); if (!c.on) tapHint(false); return c.on; },
     has: function () { var c = cfg(); return SLOTS.some(function (S) { var sl = slotOf(c, S[0]); return sl && sl.id && sl.id !== 'keep'; }); },
-    slot: function (name) { return slotOf(cfg(), name); },
+    slot: function (name) { return slotOf(cfg(), name); }, turns: turnsOf, MAXTURNS: 5,
     slotIn: slotOf,
     // the style the whole game is in (Classic, Chassidish, Arcade, Royal orchestra, Calm), or null for your own mix
     style: function () { return window.Tunes ? Tunes.styleOf(cfg().slots) : 'classic'; },
     setStyle: function (id) {
       var c = cfg(); c.slots = id === 'classic' ? {} : ((window.Tunes && Tunes.styleSlots(id)) || {});
       var p = saveCfg(c); emitStyle();
-      if (unlocked && wanted) { prev = null; scene(wanted, prio); }   // whatever is playing now switches to the new style
+      if (unlocked && wanted) { prev = null; scene(wanted, prio, wantedN); }   // whatever is playing now switches to the new style
       setTimeout(warm, 400);
       return p;
     },

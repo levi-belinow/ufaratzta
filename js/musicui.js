@@ -145,18 +145,40 @@
         $$('[data-pl]', box).forEach(function (bt) { bt.onclick = function () { if (bt.dataset.on) { Music.stop(); bt.dataset.on = ''; bt.textContent = '▶'; return; } var t = ls.find(function (x) { return x.id === bt.dataset.pl; }); bt.textContent = '…'; Music.preview(t.id, 0, 0, t.name).then(function () { bt.dataset.on = '1'; bt.textContent = '■'; }); }; });
         $$('[data-del]', box).forEach(function (bt) { bt.onclick = function () { var t = ls.find(function (x) { return x.id === bt.dataset.del; }); A.confirm('Delete “' + t.name + '”' + (shared && t.where === 'school' ? ' from all your devices?' : ' from this device?'), 'Delete', function () { Object.keys(draft.slots).forEach(function (k) { if (draft.slots[k] && draft.slots[k].id === t.id) delete draft.slots[k]; }); Music.remove(t.id).then(function () { saved = JSON.stringify(Object.assign(JSON.parse(saved), { slots: Music.cfg().slots })); draw(); touch(); }); }); }; });
         var sb = $('#mslots', box); sb.innerHTML = '';
+        function withRot(o, rot) { if (rot && rot.length) o.rot = rot.map(function (r) { return { id: r.id }; }); return o; }
+        function trackOptions(sel) {
+          return Tunes.styles.map(function (st) { return '<optgroup label="' + st.icon + ' ' + esc(st.name) + '">' + built.filter(function (t) { return t.style === st.id; }).map(function (t) { return '<option value="' + t.id + '"' + (sel === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>'; }).join('') +
+            (mine.length ? '<optgroup label="♫ Your songs">' + mine.map(function (t) { return '<option value="' + t.id + '"' + (sel === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>' : '');
+        }
+        // "Answer shown" can take turns between up to 5 tracks: answer 1 → track 1, answer 2 → track 2 … then back to track 1
+        function revealTunes() { return Tunes.styles.map(function (st) { return st.id === 'classic' ? Tunes.defaults.reveal.id : Tunes.styleSlots(st.id).reveal.id; }); }
+        function turnsBox(sl) {
+          var rot = (sl.rot || []).map(function (r) { return { id: r.id }; }), max = Music.MAXTURNS || 5, rb = document.createElement('div'); rb.className = 'mrot';
+          function setRot(r) { draft.slots.reveal = withRot({ id: sl.id, start: sl.start || 0, end: sl.end || 0, once: !!sl.once }, r); touch(); draw(); }
+          rb.innerHTML = '<div class="mrothead"><b>🔁 Take turns between tracks</b><span class="small muted">' + (rot.length ? (rot.length + 1) + ' tracks — answer 1 plays track 1, answer 2 plays track 2 … after track ' + (rot.length + 1) + ' it starts again from track 1.' : 'Add more tracks and each answer plays the next one, then it starts again from the first.') + '</span></div>' +
+            (rot.length ? '<div class="mrotrow"><span class="mrn">1</span><span class="small muted">the track chosen above</span></div>' : '') +
+            rot.map(function (r, k) { return '<div class="mrotrow"><span class="mrn">' + (k + 2) + '</span><select data-rot="' + k + '">' + trackOptions(r.id) + '</select><button type="button" class="btn ghost mrx" data-rotdel="' + k + '" aria-label="Remove track ' + (k + 2) + '" title="Remove">✕</button></div>'; }).join('') +
+            '<div class="rowx" style="gap:8px;flex-wrap:wrap;margin-top:8px">' + (rot.length < max - 1 ? '<button type="button" class="btn" data-rotadd="1">＋ Add another track</button>' : '') +
+            '<button type="button" class="btn ghost" data-rot5="1">Use the 5 built-in answer tunes</button></div>';
+          $$('[data-rot]', rb).forEach(function (se) { se.onchange = function () { rot[+se.dataset.rot] = { id: se.value }; setRot(rot); }; });
+          $$('[data-rotdel]', rb).forEach(function (b) { b.onclick = function () { rot.splice(+b.dataset.rotdel, 1); setRot(rot); }; });
+          var add = $('[data-rotadd]', rb); if (add) add.onclick = function () { var used = [sl.id].concat(rot.map(function (r) { return r.id; })), nx = revealTunes().find(function (id) { return used.indexOf(id) < 0; }) || revealTunes()[0]; rot.push({ id: nx }); setRot(rot); };
+          $('[data-rot5]', rb).onclick = function () { var ids = revealTunes(); draft.slots.reveal = { id: ids[0], start: 0, end: 0, once: false, rot: ids.slice(1).map(function (id) { return { id: id }; }) }; touch(); draw(); };
+          return rb;
+        }
         Music.SLOTS.forEach(function (S) {
           var sl = Music.slotIn(draft, S[0]) || {}, row = document.createElement('div'); row.className = 'mslot';
           row.innerHTML = '<div class="spread" style="gap:10px;flex-wrap:wrap"><div><b>' + S[1] + '</b><div class="small muted">' + S[2] + '</div></div><select style="width:auto;min-width:220px;max-width:100%">' +
             '<option value="">— Silence —</option>' + (S[0] !== 'welcome' ? '<option value="keep"' + (sl.id === 'keep' ? ' selected' : '') + '>Keep the music that’s playing</option>' : '') +
             Tunes.styles.map(function (st) { return '<optgroup label="' + st.icon + ' ' + esc(st.name) + '">' + built.filter(function (t) { return t.style === st.id; }).map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>'; }).join('') +
             (mine.length ? '<optgroup label="♫ Your songs">' + mine.map(function (t) { return '<option value="' + t.id + '"' + (sl.id === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>' : '') + '</select></div><div class="seg-ed"></div>';
-          row.querySelector('select').onchange = function (e) { var v = e.target.value, tt = ls.find(function (x) { return x.id === v; }); draft.slots[S[0]] = v ? { id: v, start: 0, end: 0, once: !!(tt && tt.loop === false) } : null; touch(); draw(); };
+          row.querySelector('select').onchange = function (e) { var v = e.target.value, tt = ls.find(function (x) { return x.id === v; }); draft.slots[S[0]] = v ? withRot({ id: v, start: 0, end: 0, once: !!(tt && tt.loop === false) }, v === 'keep' ? null : sl.rot) : null; touch(); draw(); };
           sb.appendChild(row);
+          if (S[0] === 'reveal' && sl.id && sl.id !== 'keep') row.appendChild(turnsBox(sl));
           var tr = ls.find(function (t) { return t.id === sl.id; });
           if (!tr) return;
           var ed = row.querySelector('.seg-ed'), note = S[0] === 'welcome' ? 'plays once when the site opens' : sl.once ? 'plays once' : 'plays this part, over and over';
-          function mount(t) { cleanups.push(segEditor(ed, t, sl, note, function (s1, e1) { draft.slots[S[0]] = { id: t.id, start: Math.round(s1 * 10) / 10, end: Math.round(e1 * 10) / 10, once: !!sl.once }; sl = draft.slots[S[0]]; touch(); })); }
+          function mount(t) { cleanups.push(segEditor(ed, t, sl, note, function (s1, e1) { draft.slots[S[0]] = withRot({ id: t.id, start: Math.round(s1 * 10) / 10, end: Math.round(e1 * 10) / 10, once: !!sl.once }, sl.rot); sl = draft.slots[S[0]]; touch(); })); }
           if (tr.peaks) mount(tr);
           else { ed.innerHTML = '<p class="small muted">Loading…</p>'; Music.peaks(tr.id).then(function (pk) { tr.peaks = pk; if (ed.isConnected) mount(tr); }); }
         });
