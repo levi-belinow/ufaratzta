@@ -82,7 +82,7 @@ claude-share,claude-people{flex:none;--claude-color:#fff;--claude-background:rgb
 .mode{max-width:1280px;margin:0 auto;padding:8px 16px 0;font-size:13px;color:var(--mute)}
 
 main{max-width:1280px;margin:0 auto;padding:22px 16px 70px}
-main>*{animation:enter .45s var(--ease) both}
+main.fresh>*{animation:enter .45s var(--ease) both}
 main>*:nth-child(2){animation-delay:.04s}main>*:nth-child(3){animation-delay:.08s}main>*:nth-child(4){animation-delay:.12s}
 @keyframes enter{from{opacity:0;transform:translateY(12px)}}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
@@ -597,7 +597,7 @@ body[data-view=screen] .mfoot{display:none}
 .hstep .he{font-size:30px;line-height:1;margin-bottom:4px}
 .hstep b{font:600 18px/1.2 var(--disp)}
 /* the opening greeting */
-.splash{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:var(--grad);color:#fff;overflow:hidden;cursor:pointer;animation:fade .3s}
+.splash{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:var(--grad);color:#fff;overflow:hidden;cursor:pointer}
 .splash.out{opacity:0;transform:scale(1.04);transition:opacity .5s,transform .5s}
 .splash .sp-in{position:relative;text-align:center;display:grid;justify-items:center;gap:6px;padding:20px}
 .splash .sp-mark{width:110px;height:auto;animation:pop .6s var(--ease) both;filter:drop-shadow(0 6px 0 rgba(0,0,0,.2))}
@@ -617,3 +617,9 @@ body[data-view=screen] .mfoot{display:none}
 .astrip{position:fixed;left:0;right:0;bottom:0;height:6px;background:rgba(255,255,255,.08);z-index:55}
 .astrip i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),#fff);transition:width .4s linear}
 .pausedtag{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:56;padding:8px 20px;border-radius:999px;background:#F59E0B;color:#1b1300;font:700 clamp(16px,1.6vw,24px)/1 var(--disp);box-shadow:0 10px 30px -10px rgba(0,0,0,.6);animation:pulse 1.8s ease-in-out infinite}
+
+/* no flashing: the greeting is in the page from the first moment; the loading screen only shows if loading is slow */
+#splash{display:none}
+html.splashing #splash{display:grid}
+.loading{animation:fade .4s .45s both}
+.mic.bi{background:linear-gradient(135deg,#FFD54A,#E8A400);color:#1b1300}
