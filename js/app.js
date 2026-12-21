@@ -52,7 +52,9 @@
       : '<span class="wm heb" dir="rtl"' + st + '><span>געשמא</span><span class="k"><b>ק</b></span><span class="c2">ארד</span></span>';
   };
   /* an answer badge in its colour and shape: א square, ב circle, ג triangle, ד star */
-  App.Lb = function (j, attrs) { return '<span class="L L' + j + '"' + (attrs || '') + '><i>' + LET[j] + '</i></span>'; };
+  App.Lb = function (j, attrs) { return '<span class="L Lb L' + j + '"' + (attrs || '') + '><i>' + LET[j] + '</i></span>'; };
+  // answer letters look like the printed cards: letters only (coloured, no shapes) unless the cards were printed with shapes
+  App.letterLook = function () { document.documentElement.classList.toggle('lonly', App.settings().cardStyle !== 'shapes'); };
   App.fan = function (cls) { return '<span class="fan ' + (cls || '') + '" aria-hidden="true"><i>ד</i><i>ג</i><i>ב</i><i>א</i></span>'; };
   /* the logo mark: a fan of answer-coloured cards with a scan card in front */
   App.mark = function (cls) {
@@ -332,7 +334,7 @@
   document.addEventListener('focusout', function () { setTimeout(function () { var a = document.activeElement; if (!a || !a.matches('input,textarea,select,[contenteditable]')) document.body.classList.remove('typing'); }, 60); });
 
   function renderHeader() {
-    var s = App.settings();
+    var s = App.settings(); App.letterLook();
     var pill = $('#schoolPill'); pill.textContent = s.school || ''; pill.hidden = !s.school;
     if (window.Theme) Theme.apply(s);
     var tabs = App.owner
@@ -398,7 +400,7 @@
       App.emit('live');
     }, function (e) { console.error(e); });
 
-    renderHeader();
+    renderHeader(); App.on('settings', App.letterLook);
     addEventListener('hashchange', route);
     if (window.Music) { if (!App.local) Music.attach(App.db, App.owner, !!App.cloud); Music.opening(App.owner); }
     route();
