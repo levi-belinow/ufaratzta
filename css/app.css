@@ -870,3 +870,10 @@ body[data-view=say] main > .spread:first-child > .rowx{display:flex;flex-wrap:wr
   .mtile.blue .mi{background:rgba(255,255,255,.2)}
   .mtile.blue > span:last-child{color:rgba(255,255,255,.85)}
 }
+.pstyles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pstyle{display:flex;gap:10px;align-items:flex-start;margin:0;padding:12px 14px;border:2px solid var(--line,#e3e6f3);border-radius:14px;cursor:pointer;background:#fff;font-weight:400}
+.pstyle input{width:auto;min-height:0;margin-top:3px;accent-color:var(--b1,#4338CA)}
+.pstyle b{display:block;font-size:15px}
+.pstyle small{display:block;color:#6b7089;font-size:12.5px;line-height:1.35;margin-top:2px}
+.pstyle:has(input:checked){border-color:var(--b1,#4338CA);background:#f3f4ff}
+@media(max-width:560px){.pstyles{grid-template-columns:1fr}}
