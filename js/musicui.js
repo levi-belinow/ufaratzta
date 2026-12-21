@@ -102,7 +102,7 @@
       '<div id="mdrop"></div><p class="small muted" id="mmsg" style="margin:6px 0 0"></p>' +
       '<h3 style="margin-top:16px">Songs</h3><div class="list" id="mlist"></div>' +
       '<h3 style="margin-top:18px">What plays when</h3><div class="stack" id="mslots"></div>' +
-      '<div class="mfoot rowx" id="mfoot"></div>', function (b, close) {
+      '<div class="msavebar rowx" id="mfoot"></div>', function (b, close) {
       box = b; closeNow = close;
       box.classList.add('wide');
       $$('#mon button', box).forEach(function (bt) { bt.classList.toggle('on', (bt.dataset.v === '1') === draft.on); bt.onclick = function () { draft.on = bt.dataset.v === '1'; Music.tryVol(draft); $$('#mon button', box).forEach(function (x) { x.classList.toggle('on', x === bt); }); touch(); }; });

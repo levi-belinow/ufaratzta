@@ -177,7 +177,7 @@
             streak[card] = (streak[card] || 0) + 1;
             if (streak[card] % cfg.streakN === 0) {
               (hits[roster[card][1]] = hits[roster[card][1]] || []).push(roster[card][0]);
-              hotL.push([roster[card][0], roster[card][1], streak[card]]);
+              hotL.push([roster[card][0], roster[card][1], streak[card], +card]);
               if (cfg.streakPts) stud[card] = (stud[card] || 0) + cfg.streakPts;
             }
           } else streak[card] = 0;
@@ -512,14 +512,14 @@
           var total = Object.keys(roster).length, scanners = new Set(A.G.scans.map(function (s) { return s.by + s.dev; })).size;
           var showQ = G0.phase !== 'lobby';
           el.innerHTML =
-            '<div class="spread"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><div class="rowx"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm ghost" id="inv2">👥 Invite scanners</button><button class="btn sm gold" id="newG2">＋ New game</button></div></div>' +
+            '<div class="spread lhead"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><button class="btn sm ghost lmore" id="lmore" aria-label="More game options">⋯</button><div class="rowx lhacts"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm ghost" id="inv2">👥 Invite scanners</button><button class="btn sm gold" id="newG2">＋ New game</button></div></div>' +
             '<div class="two" style="margin-top:14px"><div class="stack">' +
             '<div class="panel white"><div class="spread"><span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + A.phaseName(G0.phase) + '</span><span class="muted">' + (Q.tb ? '⚖ Tiebreak for ' + PLACE[(Q.tbPlace || 1) - 1] + ' place — only ' + tbClassNames(G0, Q).map(A.bdi).join(' & ') + ' count' : 'Question ' + (G0.q + 1) + ' of ' + nMain(G0)) + '</span><span class="timer" id="tmr" hidden></span></div>' +
             (showQ ? '<p class="qtext ' + (Q.lang !== 'en' ? 'heb' : '') + '" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '" style="font-size:26px;color:var(--ink);margin:14px 0">' + esc(Q.text) + '</p>' +
               '<div class="list" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '">' + ch.map(function (c, j) { var ok = (Q.correct || []).indexOf(j) >= 0 && Q.kind !== 'survey'; return '<div class="item"' + (ok ? ' style="box-shadow:0 0 0 2px var(--ok)"' : '') + '>' + A.Lb(j) + '<span class="grow" dir="auto">' + esc(c) + '</span>' + (ok ? '<b style="color:var(--ok)">✓</b>' : '') + '</div>'; }).join('') + '</div>' +
               '<p class="small muted" style="margin-top:8px">' + markLine(Q) + '</p>'
               : '<p style="margin:14px 0">Classes are ready. When you show question 1, scanning opens on every phone.</p>') +
-            '<div class="rowx" style="margin-top:14px">' + (act ? '<button class="btn big ' + act[2] + '" id="act">' + act[0] + '</button>' : '') +
+            '<div class="rowx actrow" style="margin-top:14px">' + (act ? '<button class="btn big ' + act[2] + '" id="act">' + act[0] + '</button>' : '') +
             (G0.phase === 'open' ? '<button class="btn ghost" id="skipRev">Finish & reveal</button>' : '') + (A.altAction(G0) ? '<button class="btn ghost" id="alt">' + A.altAction(G0)[0] + '</button>' : '') + '</div>' +
             (G0.phase === 'reveal' || G0.phase === 'board' ? '<p class="small muted" style="margin:8px 0 0">' + boardNote(G0) + '</p>' : '') + autoBar(G0) + '</div>' +
             (showQ ? '<div class="panel"><div class="spread"><h3 style="margin:0">Answers in: ' + answered + ' of ' + total + '</h3>' + (done ? '' : '<span class="small muted">' + scanners + ' scanner' + (scanners === 1 ? '' : 's') + ' this round</span>') + '</div><div class="stack" style="margin-top:10px">' +
@@ -540,6 +540,17 @@
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
           $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = A.invite;
+          $('#lmore', el).onclick = function () {   // phones: the same buttons, in a sheet from the bottom
+            var sh = document.createElement('div'); sh.className = 'sheet';
+            sh.innerHTML = '<div class="sheetbox"><span class="grab" aria-hidden="true"></span><div class="lsheet">' +
+              '<a href="#screen">🖥️ <b>Open the projector screen</b></a><a href="#scan">📷 <b>Open the scanner</b></a><button data-l="inv">👥 <b>Invite people to scan</b></button><button data-l="new">＋ <b>Start a new game</b></button><button data-l="end" class="red">■ <b>End this game</b></button></div></div>';
+            function close() { sh.classList.add('out'); setTimeout(function () { sh.remove(); }, 180); }
+            sh.onclick = function (e) {
+              var b = e.target.closest('[data-l]'); if (e.target === sh || e.target.closest('a')) return close(); if (!b) return; close();
+              if (b.dataset.l === 'inv') A.invite(); else if (b.dataset.l === 'new') A.newGame(); else A.confirm('End the game now?', 'End game', function () { H.end(); });
+            };
+            document.body.appendChild(sh);
+          };
           $('#endG', el).onclick = function () { A.confirm('End the game now?', 'End game', function () { H.end(); }); };
           $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
           $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
@@ -768,14 +779,14 @@
           var anon = !G0.cfg || G0.cfg.anon !== false;
           var chips = anon
             ? ranked(G0).filter(function (c) { return h.by[c.id]; }).slice(0, 8).map(function (c) { return '<span><i class="dot" style="background:' + esc(c.color) + '"></i>' + A.bdi(c.name) + ' <b>×' + h.by[c.id] + '</b></span>'; }).join('')
-            : h.names.slice(0, 10).map(function (x) { var c = cls(G0, x[1]); return '<span><i class="dot" style="background:' + esc(c.color || '#fff') + '"></i><bdi>' + esc(x[0]) + '</bdi>' + (x[2] > G0.cfg.streakN ? ' <b>' + x[2] + '</b>' : '') + '</span>'; }).join('') + (h.total > 10 ? '<span class="more">+' + (h.total - 10) + ' more</span>' : '');
+            : h.names.slice(0, 10).map(function (x) { var c = cls(G0, x[1]), st = x[3] ? A.studentByCard(x[3]) : null; return '<span>' + (st && st.photo ? A.avatar(st, 'sm') : '') + '<bdi>' + esc(x[0]) + '</bdi>' + (x[2] > G0.cfg.streakN ? ' <b>' + x[2] + '</b>' : '') + '</span>'; }).join('') + (h.total > 10 ? '<span class="more">+' + (h.total - 10) + ' more</span>' : '');
           var el = document.createElement('div'); el.id = 'hot'; el.className = 'hot'; el.setAttribute('role', 'status');
           el.innerHTML = '<div class="hot-in"><div class="flames" aria-hidden="true"><i>🔥</i><i>🔥</i><i>🔥</i></div>' +
             '<div class="ht">' + h.max + ' in a row!</div>' +
             '<div class="hsub">' + (h.total === 1 ? (anon ? 'Someone is on fire!' : '<bdi>' + esc(h.names[0][0]) + '</bdi> is on fire!') : h.total + ' students are on fire!') + '</div>' +
             '<div class="hchips">' + chips + '</div></div>';
           el.onclick = function () { el.remove(); };
-          document.body.appendChild(el);
+          document.body.appendChild(el); A.fillAvatars(el);
           Snd.play('fire');
           setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 500); }, 4600);
         }
@@ -783,7 +794,7 @@
           var k = G0 ? G0.id + ':' + G0.q + ':' + G0.phase : 'none';
           if (phaseKey !== null && k !== phaseKey) { var oh = document.getElementById('hot'); if (oh) oh.remove(); clearTimeout(hotT); }
           if (phaseKey !== null && k !== phaseKey && G0 && G0.phase === 'reveal' && G0.last && G0.last.q === G0.q && G0.last.hot) hotT = setTimeout(function () { showHot(g()); }, 1700);
-          if (window.Music) Music.scene(!G0 ? 'welcome' : ({ lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2);
+          if (window.Music) Music.scene(A.S.say ? null : !G0 ? 'welcome' : ({ lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2);
           if (phaseKey !== null && k !== phaseKey && G0) {
             Snd.play({ open: 'open', closed: 'close', reveal: 'reveal', board: 'board', end: 'fanfare', lobby: 'open' }[G0.phase]);
           }
@@ -804,14 +815,17 @@
           });
         }
         function pickShow() {
-          var G0 = g(); if (!G0 || !G0.pick) return;
+          var G0 = g(); if (!G0) return;
+          if (!G0.pick) { if (lastPick === null) lastPick = 0; return; }   // no pick yet: the next one is new and should play
           var p = G0.pick;
           if (lastPick === null || p.t <= lastPick) { if (lastPick === null) lastPick = p.t; return; }
           lastPick = p.t;
           var r = G0.roster || {}, pool = Object.keys(r).filter(function (c) { return !p.cid || r[c][1] === p.cid; });
           var win = r[p.card]; if (!win) return;
           var ov = document.createElement('div'); ov.className = 'pick';
-          ov.innerHTML = '<div class="card"><div class="lbl">' + (p.cid ? A.bdi(cls(G0, p.cid).name) + ' · ' : '') + 'Picking a student…</div><div class="who" dir="auto"></div><div class="cl"></div></div>';
+          ov.innerHTML = '<div class="card"><div class="lbl">' + (p.cid ? A.bdi(cls(G0, p.cid).name) + ' · ' : '') + 'Picking a student…</div><div class="pkph"></div><div class="who" dir="auto"></div><div class="cl"></div></div>';
+          // the winner's photo, if there is one, loads while the names spin
+          var st = A.studentByCard(p.card), phP = st && st.photo ? A.photo(st.id) : Promise.resolve(null);
           document.body.appendChild(ov);
           var who = ov.querySelector('.who'), steps = 26, i = 0;
           (function spin() {
@@ -821,6 +835,7 @@
             } else {
               who.textContent = win[0]; ov.querySelector('.cl').textContent = cls(G0, win[1]).name; ov.querySelector('.lbl').textContent = 'It’s your turn!';
               ov.classList.add('done'); Snd.play('ding'); confetti(1800);
+              phP.then(function (d) { if (d) { var ph = ov.querySelector('.pkph'); ph.style.backgroundImage = 'url(' + d + ')'; ph.classList.add('in'); } });
               setTimeout(function () { ov.remove(); }, 7000);
             }
           })();
@@ -851,9 +866,11 @@
         var G1 = g(); lastCount = G1 && (G1.phase === 'open' || G1.phase === 'closed') ? Object.keys(A.merged()).length : null;
         tick = setInterval(stimer, 250);
         ['game', 'scans', 'settings', 'live', 'results'].forEach(function (k) { subs.push(A.on(k, onChange)); });
+        // 📜 pesukim or brachos put up from the principal's phone
+        subs.push(A.on('say', function () { if (A.sayProjector) A.sayProjector(); onChange(); })); if (A.sayProjector) A.sayProjector();
         document.addEventListener('keydown', keys);
       },
-      leave: function () { if (window.Music) Music.scene(null); offAll(subs); clearInterval(tick); if (root) root.remove(); root = null; document.removeEventListener('keydown', keys); $$('.confetti,.pick,.hot').forEach(function (c) { c.remove(); }); clearTimeout(hotT); }
+      leave: function () { if (window.Music) Music.scene(null); offAll(subs); clearInterval(tick); if (root) root.remove(); root = null; document.removeEventListener('keydown', keys); $$('.confetti,.pick,.hot').forEach(function (c) { c.remove(); }); clearTimeout(hotT); if (A.sayProjector) A.sayProjector(true); }
     };
     function keys(e) {
       if (e.target.closest('input,textarea,select')) return;

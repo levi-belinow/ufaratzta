@@ -90,6 +90,53 @@
     return App.db.doc('images/' + id).get().then(function (s) { var d = s.exists ? (s.data() || {}).data : null; if (d && /^data:image\/(jpeg|png|webp);base64,/.test(d)) imgCache[id] = d; else d = null; return d; }).catch(function () { return null; });
   };
 
+  /* students' photos: a small square picture for each student, kept in its own "photos" collection
+     (the database rules can keep that collection for the principal's account only) */
+  var photoCache = {};
+  function squareJpeg(src, size) {
+    return new Promise(function (res, rej) {
+      var im = new Image();
+      im.onload = function () {
+        var s = Math.min(im.width, im.height), sx = (im.width - s) / 2, sy = Math.max(0, (im.height - s) * 0.3);   // faces sit a little above the middle
+        var cv = document.createElement('canvas'); cv.width = cv.height = size;
+        var c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, size, size); c.drawImage(im, sx, sy, s, s, 0, 0, size, size);
+        res(cv.toDataURL('image/jpeg', 0.82));
+      };
+      im.onerror = function () { rej(new Error('That isn’t a picture this browser can open — try a JPG or PNG')); };
+      im.src = src;
+    });
+  }
+  App.savePhoto = function (sid, src) {
+    var url = typeof src === 'string' ? src : URL.createObjectURL(src);
+    return squareJpeg(url, 280).then(function (data) {
+      if (typeof src !== 'string') URL.revokeObjectURL(url);
+      photoCache[sid] = data;
+      return App.save('photos/' + sid, { data: data, at: Date.now() }).then(function () { return data; });
+    });
+  };
+  App.photo = function (sid) {
+    if (!sid) return Promise.resolve(null);
+    if (sid in photoCache) return Promise.resolve(photoCache[sid]);
+    return App.db.doc('photos/' + sid).get().then(function (s) {
+      var d = s.exists ? (s.data() || {}).data : null; d = d && /^data:image\/jpeg;base64,/.test(d) ? d : null; photoCache[sid] = d; return d;
+    }).catch(function () { return null; });
+  };
+  App.removePhoto = function (sid) { photoCache[sid] = null; return App.save('photos/' + sid, null, 'delete'); };
+  App.studentByCard = function (card) {
+    for (var i = 0; i < App.S.classes.length; i++) { var c = App.S.classes[i], st = (c.students || []).find(function (s) { return +s.card === +card; }); if (st) return Object.assign({ cid: c.id }, st); }
+    return null;
+  };
+  // a round picture: the photo if there is one, otherwise the student's initials
+  App.avatar = function (st, cls) {
+    if (!st || !st.photo) return '';
+    return '<span class="av wait ' + (cls || '') + '" data-av="' + esc(st.id || '') + '" data-ph="1" aria-hidden="true"></span>';
+  };
+  App.fillAvatars = function (root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll('[data-av][data-ph="1"]'), function (el) {
+      App.photo(el.dataset.av).then(function (d) { if (d) { el.style.backgroundImage = 'url(' + d + ')'; el.classList.add('ph'); el.classList.remove('wait'); } else el.remove(); });
+    });
+  };
+
   App.on = function (k, f) { (App.ev[k] = App.ev[k] || []).push(f); return function () { App.ev[k] = App.ev[k].filter(function (x) { return x !== f; }); }; };
   App.emit = function (k) { (App.ev[k] || []).slice().forEach(function (f) { try { f(); } catch (e) { console.error(e); } }); };
 
@@ -211,8 +258,8 @@
   App.scanDocId = function (gr) { return 'scans/' + safeSeg(gr.replace(':', '_') + '_' + App.uid + '_' + App.dev); };
 
   /* ---------- routing ---------- */
-  var OWNER_VIEWS = ['home', 'classes', 'quizzes', 'play', 'screen', 'scan', 'reports', 'settings'];
-  var GUEST_VIEWS = ['scan', 'screen', 'home'];
+  var OWNER_VIEWS = ['home', 'classes', 'quizzes', 'play', 'screen', 'scan', 'reports', 'settings', 'say'];
+  var GUEST_VIEWS = ['scan', 'screen', 'home', 'say'];
   App.go = function (v) { if (location.hash !== '#' + v) location.hash = v; else route(); };
   function route() {
     var allowed = App.owner ? OWNER_VIEWS : GUEST_VIEWS;
@@ -222,6 +269,7 @@
     App.cur = v;
     markNav(v);
     document.body.dataset.view = v;
+    var pt = $('#ptitle'); if (pt) pt.textContent = v === 'home' ? '' : (NAMES[v] || '');
     var main = $('main'); main.innerHTML = '';
     main.classList.add('fresh'); clearTimeout(route.t); route.t = setTimeout(function () { main.classList.remove('fresh'); }, 1100);
     route.armed = false; setTimeout(function () { route.armed = true; }, 0);
@@ -243,19 +291,20 @@
     reports: '<path d="M5 20v-7M10.5 20V5M16 20v-10M3 20.5h18"/>',
     settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
     screen: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/>',
+    say: '<path d="M7 3.5h10a2 2 0 0 1 2 2V20l-3.5-2-3.5 2-3.5-2L5 20V5.5a2 2 0 0 1 2-2z"/><path d="M9 8.5h6M9 12h6M9 15.5h3"/>',
     more: '<circle cx="5.5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.8" fill="currentColor" stroke="none"/>'
   };
   App.icon = function (k) { return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[k] || '') + '</svg>'; };
-  var NAMES = { home: 'Home', play: 'Play', classes: 'Classes & cards', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scanner' };
-  var SHORT = { home: 'Home', play: 'Play', classes: 'Classes', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scan' };
-  var MORE = [['classes', 'Students, classes and printing the cards'], ['reports', 'Results of past games'], ['settings', 'Colours, fonts, bonuses, sound'], ['screen', 'The projector view of the game']];
+  var NAMES = { home: 'Home', play: 'Play', classes: 'Classes & cards', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scanner', say: 'Pesukim & Brachos' };
+  var SHORT = { home: 'Home', play: 'Play', classes: 'Classes', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scan', say: 'Pesukim' };
+  var MORE = [['classes', 'Students, classes and printing the cards'], ['reports', 'Results of past games'], ['settings', 'Colours, fonts, bonuses, sound'], ['screen', 'The projector view of the game'], ['say', '12 Pesukim and brachos to say together']];
   function dockItem(v) { return '<a href="#' + v + '" data-v="' + v + '"><span class="ic">' + App.icon(v) + '</span><span class="lb">' + SHORT[v] + '</span></a>'; }
   function renderDock() {
     var d = $('.dock');
     if (!d) { d = document.createElement('nav'); d.className = 'dock'; d.setAttribute('aria-label', 'Sections'); document.body.appendChild(d); }
     d.innerHTML = App.owner
       ? ['home', 'play', 'scan', 'quizzes'].map(dockItem).join('') + '<button type="button" class="moreb" aria-haspopup="dialog"><span class="ic">' + App.icon('more') + '</span><span class="lb">More</span></button>'
-      : ['scan', 'screen'].map(dockItem).join('');
+      : ['scan', 'screen', 'say'].map(dockItem).join('');
     var mb = d.querySelector('.moreb'); if (mb) mb.onclick = openMore;
     markNav(App.cur);
   }
@@ -287,8 +336,8 @@
     var pill = $('#schoolPill'); pill.textContent = s.school || ''; pill.hidden = !s.school;
     if (window.Theme) Theme.apply(s);
     var tabs = App.owner
-      ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
-      : [['scan', 'Scanner'], ['screen', 'Screen']];
+      ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['say', 'Pesukim'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
+      : [['scan', 'Scanner'], ['screen', 'Screen'], ['say', 'Pesukim']];
     $('.tabs').innerHTML = tabs.map(function (t) { return '<a href="#' + t[0] + '"' + (App.cur === t[0] ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('');
     renderDock();
     document.title = 'GishmaCard' + (s.school ? ' · ' + s.school : '');
@@ -342,8 +391,10 @@
       watchCol('games', 'games', function () { App.S.games.sort(function (a, b) { return (b.created || 0) - (a.created || 0); }); });
     }
     App.db.doc('config/live').onSnapshot(function (s) {
-      var gid = s.exists ? (s.data() || {}).gid : null;
-      App.S.live = gid || null; App.watchGame(gid || null); App.emit('live');
+      var d = s.exists ? (s.data() || {}) : {}, gid = d.gid || null, say = d.say || null;
+      App.S.live = gid; App.watchGame(gid);
+      if (JSON.stringify(say) !== JSON.stringify(App.S.say || null)) { App.S.say = say; App.emit('say'); }
+      App.emit('live');
     }, function (e) { console.error(e); });
 
     renderHeader();

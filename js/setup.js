@@ -23,7 +23,16 @@
             { t: 'Play!', d: A.S.games.length ? A.S.games.length + ' games played' : 'Bonuses, streaks, leaderboard', href: 'play', done: A.S.games.length > 0 }
           ];
           var doneN = steps.filter(function (x) { return x.done; }).length;
-          el.innerHTML =
+          var hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+          var tile = function (k, ic, t, d, cls, href) { return '<a class="mtile ' + (cls || '') + '" ' + (href ? 'href="#' + href + '"' : 'href="#home" data-go="' + k + '"') + '><span class="mi" aria-hidden="true">' + ic + '</span><b>' + t + '</b><span>' + d + '</span></a>'; };
+          var mtiles = live
+            ? [tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('newgame', '＋', 'New game', 'End or keep this one'), tile('', '❓', 'Quizzes', A.S.quizzes.length + ' ready', '', 'quizzes'), tile('', '👥', 'Classes', st.length + ' students', '', 'classes')]
+            : [tile('quick', '⚡', 'Quick game', 'Every class, your usual settings — tap and play', 'wide gold'), tile('', '▶', 'Start a game', 'Choose quiz & classes', '', 'play'), tile('imp', '⇪', 'Import a quiz', 'Excel, Word or CSV'), tile('', '📷', 'Scan cards', 'The teachers’ scanner', '', 'scan'), tile('', '🖥️', 'Projector', 'The big screen', '', 'screen'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('', '👥', 'Classes', st.length ? st.length + ' students' : 'Add your students', '', 'classes')];
+          var mhome = '<div class="mhome"><div class="mhello"><b>' + hello + '</b>' + (s.school ? '<span dir="auto">' + esc(s.school) + '</span>' : '') + '</div>' +
+            (live ? '<a class="mlive" href="#play"><span class="pill live">Live</span><b dir="auto">' + esc(live.title) + '</b><span class="small">Question ' + (live.q + 1) + ' of ' + live.questions.length + ' · ' + A.phaseName(live.phase) + '</span><span class="btn gold big">▶ Continue the game</span></a>' : '') +
+            '<div class="mgrid">' + mtiles.join('') + (A.cloud ? tile('invite', '👥', 'Invite teachers', 'Send the scanner link', 'wide soft') : '') + '</div>' +
+            (doneN < 4 && !live ? '<div class="msetup"><div class="spread"><b>Getting started</b><span class="small muted">' + doneN + ' of 4 done</span></div>' + steps.map(function (x, i) { return '<a href="#' + x.href + '" class="' + (x.done ? 'done' : '') + '"><span class="ck">' + (x.done ? '✓' : i + 1) + '</span><span class="grow">' + esc(x.t) + '</span><span aria-hidden="true">›</span></a>'; }).join('') + '</div>' : '') + '</div>';
+          el.innerHTML = mhome +
             '<section class="hero"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +
             '<div class="eyebrow" style="color:var(--acc)">' + (live ? 'A game is live' : doneN === 4 ? 'All set' : 'Getting started · ' + doneN + ' of 4 done') + '</div>' +
             '<h1>' + (live ? A.esc(live.title) : 'One card. Every kid. The whole school.') + '</h1>' +
@@ -35,10 +44,11 @@
             '<div class="steps">' + steps.map(function (x, i) {
               return '<a class="step' + (x.done ? ' done' : '') + '" href="#' + x.href + '">' + (x.done ? '<span class="L L' + i + '"><i>✓</i></span>' : A.Lb(i)) + '<span><b>' + esc(x.t) + '</b><span class="small muted">' + esc(x.d) + '</span></span></a>';
             }).join('') + '</div>' +
-            (A.cloud ? '<div class="panel" style="margin-top:18px"><div class="two"><div><div class="eyebrow">For your teachers</div><h3>Invite them to scan</h3><p class="small muted">Send this link. It opens the scanner on their phone — no account or password. They can scan, but only you can run the game.</p>' +
+            (A.cloud ? '<div class="panel invpanel" style="margin-top:18px"><div class="two"><div><div class="eyebrow">For your teachers</div><h3>Invite them to scan</h3><p class="small muted">Send this link. It opens the scanner on their phone — no account or password. They can scan, but only you can run the game.</p>' +
               '<div class="rowx"><input readonly id="tlink" value="' + esc(A.link('scan')) + '" style="flex:1;min-width:220px"><button class="btn sm" id="tcopy">Copy link</button></div>' +
               '<p class="small muted" style="margin-top:12px">For the projector computer: <a href="' + esc(A.link('screen')) + '">screen link</a> · <button class="btn sm ghost" id="scopy">Copy</button></p></div>' +
               '<div style="display:grid;place-items:center;gap:6px"><div id="tqr" style="width:170px;height:170px;background:#fff;border-radius:16px;padding:8px;box-shadow:var(--shadow)" aria-label="QR code for the teacher link"></div><span class="small muted">Teachers can scan this with their camera</span></div></div></div>' : '') +
+            '<a class="panel saypanel" href="#say"><span class="ic" aria-hidden="true">📜</span><span class="grow"><b>Pesukim &amp; Brachos</b><span class="small muted" style="display:block">The <span dir="rtl">י״ב פסוקים</span>, Shehakol, Mezonos, Al HaMichya and Borei Nefashos — big letters with nekudos, to say together on the projector.</span></span><span class="btn sm gold">Open</span></a>' +
             '<div class="grid" style="margin-top:18px">' +
             '<div class="panel"><div class="eyebrow">How it works</div><h3>Three screens, one game</h3><p class="small muted" style="margin:0">The projector computer shows the <b>Screen</b>. Teachers use the <b>Scanner</b> on their phones. Only your account can finish a round, reveal the answer, give points or move on.</p></div>' +
             '<div class="panel"><div class="eyebrow">Tips</div><h3>For a clean scan</h3><p class="small muted" style="margin:0">Cards flat and still, fingers on the white edge. Stand 2 to 5 metres away and sweep slowly. Every scan adds to the round, so go again to catch anyone missed.</p></div>' +
@@ -51,6 +61,13 @@
             $('#scopy', el).onclick = function () { cp(A.link('screen')); };
           }
           if ($('#newGame', el)) $('#newGame', el).onclick = A.newGame;
+          $$('[data-go]', el).forEach(function (a) {
+            a.onclick = function (e) {
+              e.preventDefault(); var k = a.dataset.go;
+              if (k === 'quick') A.quickGame(); else if (k === 'newgame') A.newGame(); else if (k === 'invite') A.invite();
+              else if (k === 'imp') A.importQuiz(function (id) { A.pendingQuiz = id; A.go('play'); });
+            };
+          });
           if ($('#quickHome', el)) $('#quickHome', el).onclick = A.quickGame;
           if ($('#impQuizHome', el)) $('#impQuizHome', el).onclick = function () { A.importQuiz(function (id) { A.pendingQuiz = id; A.go('play'); }); };
           var cv = $('#heroCard', el);
@@ -110,21 +127,23 @@
           $$('.colors button', e).forEach(function (b) { b.onclick = function () { c.color = b.dataset.c; saveClass(c); }; });
           var sl = $('#slist', e);
           (c.students || []).slice().sort(function (a, b) { return a.card - b.card; }).forEach(function (s) {
-            var r = document.createElement('div'); r.className = 'item';
-            r.innerHTML = '<button class="cnum" style="border:0;cursor:pointer" title="Change card number">#' + s.card + '</button><input class="grow" dir="auto" value="' + esc(s.name) + '" aria-label="Student name"><select aria-label="Move to class" style="width:auto;max-width:150px">' +
-              A.S.classes.map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === c.id ? ' selected' : '') + '>' + esc(k.name) + '</option>'; }).join('') + '</select><button class="x" aria-label="Remove student">✕</button>';
+            var r = document.createElement('div'); r.className = 'item strow';
+            r.innerHTML = (s.photo ? '<button class="avbtn" title="Change the photo">' + A.avatar(s) + '</button>' : '') + '<button class="cnum" style="border:0;cursor:pointer" title="Change card number">#' + s.card + '</button><input class="grow" dir="auto" value="' + esc(s.name) + '" aria-label="Student name"><select aria-label="Move to class" style="width:auto;max-width:150px">' +
+              A.S.classes.map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === c.id ? ' selected' : '') + '>' + esc(k.name) + '</option>'; }).join('') + '</select>' + (s.photo ? '' : '<button class="x phadd" title="Add a photo" aria-label="Add a photo of ' + esc(s.name) + '">📷</button>') + '<button class="x" aria-label="Remove student">✕</button>';
             var tt;
             r.querySelector('input').oninput = function (ev) { s.name = ev.target.value; clearTimeout(tt); tt = setTimeout(function () { saveClass(c); }, 700); };
             r.querySelector('.cnum').onclick = function () { changeCard(c, s); };
+            var pb = r.querySelector('.avbtn') || r.querySelector('.phadd'); pb.onclick = function () { photoDialog(c, s); };
             r.querySelector('select').onchange = function (ev) {
               var to = A.S.classes.find(function (k) { return k.id === ev.target.value; }); if (!to || to.id === c.id) return;
               c.students = c.students.filter(function (x) { return x.id !== s.id; }); to.students = (to.students || []).concat([s]);
               saveClass(c); saveClass(to);
             };
-            r.querySelector('.x').onclick = function () { A.confirm('Remove ' + s.name + '?', 'Remove', function () { c.students = c.students.filter(function (x) { return x.id !== s.id; }); saveClass(c); }); };
+            r.querySelector('.x:not(.phadd)').onclick = function () { A.confirm('Remove ' + s.name + '?', 'Remove', function () { c.students = c.students.filter(function (x) { return x.id !== s.id; }); saveClass(c); }); };
             sl.appendChild(r);
           });
           if (!(c.students || []).length) sl.innerHTML = '<p class="small muted">No students yet.</p>';
+          A.fillAvatars(sl);
           $('#addNames', e).onclick = function () {
             var names = $('#newNames', e).value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
             if (!names.length) return;
@@ -137,6 +156,23 @@
             A.confirm('Delete ' + c.name + ' and its ' + (c.students || []).length + ' students?', 'Delete class', function () { open = null; A.save('classes/' + c.id, null, 'delete'); });
           };
           return e;
+        }
+        // a student's photo: take one with the phone, or choose a picture
+        function photoDialog(c, s) {
+          A.modal('<div class="spread"><h3 style="margin:0">Photo · <span dir="auto">' + esc(s.name) + '</span></h3><button class="x" data-close aria-label="Close">✕</button></div>' +
+            (s.photo ? '<div class="phbig">' + A.avatar(s, 'xl') + '</div>' : '<p class="muted" style="margin:10px 0 14px">No photo yet — only the name shows until you add one.</p>') +
+            '<div class="stack"><label class="btn gold" style="cursor:pointer">📷 Take or choose a photo<input type="file" accept="image/*" class="vh" id="phf"></label>' +
+            (s.photo ? '<button class="btn ghost" id="phdel">Remove the photo</button>' : '') +
+            '<p class="small muted" style="margin:0">The photo is cut to a square around the face. It shows on the projector when this student is picked or on a streak. ' + (A.cloud ? 'Only your account can see photos once the privacy rule is on.' : '') + '</p></div>', function (box, close) {
+            A.fillAvatars(box);
+            $('#phf', box).onchange = function (e) {
+              var f = e.target.files[0]; if (!f) return;
+              var lab = e.target.closest('label'); lab.classList.add('busy');
+              A.savePhoto(s.id, f).then(function () { s.photo = Date.now(); return saveClass(c); }).then(function () { close(); A.note('Photo saved for ' + s.name); })
+                .catch(function (er) { lab.classList.remove('busy'); A.note(er.message || 'Couldn’t save the photo'); });
+            };
+            if ($('#phdel', box)) $('#phdel', box).onclick = function () { A.removePhoto(s.id).then(function () { delete s.photo; return saveClass(c); }).then(close); };
+          });
         }
         function changeCard(c, s) {
           A.modal('<h3>Card number for <span dir="auto">' + esc(s.name) + '</span></h3><label for="nc">Card number (1–1000)</label><input id="nc" type="number" min="1" max="1000" value="' + s.card + '"><p class="small muted" id="ncm"></p><div class="rowx end"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="ncok">Save</button></div>', function (box, close) {
@@ -249,11 +285,12 @@
             (A.S.quizzes.length ? '<div class="list" id="qlist"></div>' : '<div class="empty"><h3>No quizzes yet</h3><p>Start one from scratch, or add the sample to see how it works.</p></div>');
           var ql = $('#qlist', el);
           A.S.quizzes.forEach(function (z) {
-            var r = document.createElement('div'); r.className = 'item';
+            var r = document.createElement('div'); r.className = 'item qrow';
             var n = (z.questions || []).length, tot = (z.questions || []).reduce(function (s, q) { return s + (q.mode === 'none' || q.kind === 'survey' ? 0 : (+q.points || 0) * (q.double ? 2 : 1)); }, 0);
             r.innerHTML = '<span class="Llang' + (z.lang === 'en' ? '' : ' he') + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points · ' + ((z.tiebreak || []).length ? '⚖ ' + z.tiebreak.length + ' tiebreak' : '<span style="color:#B45309">no tiebreak questions</span>') + '</div></div>' +
               '<button class="btn sm" data-e>Edit</button><button class="btn sm ghost" data-d>Copy</button><button class="x" data-x aria-label="Delete quiz">✕</button>';
             r.querySelector('[data-e]').onclick = function () { openEditor(z); };
+            r.querySelector('.grow').onclick = function () { openEditor(z); };
             r.querySelector('[data-d]').onclick = function () { var c = A.clone(z); delete c.id; c.title = (c.title || '') + ' (copy)'; c.updated = Date.now(); A.save('quizzes/' + A.newId(), c); };
             r.querySelector('[data-x]').onclick = function () { A.confirm('Delete “' + (z.title || 'Untitled quiz') + '”?', 'Delete', function () { A.save('quizzes/' + z.id, null, 'delete'); }); };
             ql.appendChild(r);

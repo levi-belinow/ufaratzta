@@ -88,9 +88,9 @@
 
   /* =============== STUDENTS =============== */
   var H_NAME = /^(name|full ?name|student( name)?|talmid|שם( מלא| התלמיד| תלמיד)?|תלמיד)$/i, H_FIRST = /(first|given|פרטי)/i, H_LAST = /(last|surname|family|משפחה)/i,
-    H_CLASS = /(class|grade|group|team|homeroom|כיתה|כתה|קבוצה|שיעור)/i, H_CARD = /(card|number|^no\.?$|^#$|מספר|כרטיס)/i;
+    H_CLASS = /(class|grade|group|team|homeroom|כיתה|כתה|קבוצה|שיעור)/i, H_CARD = /(card|number|^no\.?$|^#$|מספר|כרטיס)/i, H_PHOTO = /(photo|picture|image|pic\b|תמונה)/i;
   function guessStudents(rows) {
-    var hi = -1, map = { name: -1, first: -1, last: -1, cls: -1, card: -1 };
+    var hi = -1, map = { name: -1, first: -1, last: -1, cls: -1, card: -1, photo: -1 };
     for (var r = 0; r < Math.min(rows.length, 8) && hi < 0; r++) {
       var row = rows[r], hit = false;
       row.forEach(function (c, i) {
@@ -98,6 +98,7 @@
         if (H_NAME.test(c) && map.name < 0) { map.name = i; hit = true; }
         else if (H_FIRST.test(c) && map.first < 0) { map.first = i; hit = true; }
         else if (H_LAST.test(c) && map.last < 0) { map.last = i; hit = true; }
+        else if (H_PHOTO.test(c) && map.photo < 0) { map.photo = i; hit = true; }
         else if (H_CLASS.test(c) && map.cls < 0) { map.cls = i; hit = true; }
         else if (H_CARD.test(c) && map.card < 0) { map.card = i; hit = true; }
       });
@@ -108,33 +109,104 @@
     return { header: hi, map: map, cols: Math.max.apply(null, rows.map(function (r) { return r.length; })) };
   }
 
+  /* ---- photos that come with the students ---- */
+  var IMG_RE = /\.(jpe?g|png|webp|gif|bmp)$/i;
+  function isImg(f) { return IMG_RE.test(f.name || '') || /^image\//.test(f.type || ''); }
+  function nkey(s) { return norm(String(s || '')).toLowerCase().replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\s_\-.,'"׳״()]+/g, ''); }
+  // finds the picture for a student: the file named in the sheet, a file named after the student, or after the card number
+  function photoFinder(files) {
+    var by = {};
+    (files || []).forEach(function (f) { by[nkey(f.name)] = f; var d = (f.name.match(/^\s*#?(\d{1,4})(?!\d)/) || [])[1]; if (d && !by['#' + (+d)]) by['#' + (+d)] = f; });
+    return function (name, card, fileCol) { return (fileCol && by[nkey(fileCol)]) || (name && by[nkey(name)]) || (card && by['#' + card]) || null; };
+  }
+  // a Word file with a table: one student per row, and a photo pasted in the row
+  async function docxTable(f) {
+    var m = await lib('mammoth'), r = await m.convertToHtml({ arrayBuffer: await f.arrayBuffer() });
+    var d = document.createElement('div'); d.innerHTML = r.value;
+    var t = Array.prototype.slice.call(d.querySelectorAll('table')).sort(function (a, b) { return b.rows.length - a.rows.length; })[0];
+    if (!t || t.rows.length < 2) return null;
+    var rows = [], photos = {};
+    Array.prototype.forEach.call(t.rows, function (tr, ri) {
+      rows.push(Array.prototype.map.call(tr.cells, function (td) { return norm(td.textContent || ''); }));
+      var img = tr.querySelector('img[src^="data:image"]'); if (img) photos[ri] = img.getAttribute('src');
+    });
+    return { rows: rows, photos: photos };
+  }
+  // the template: a table with the name, class and a box for the photo
+  async function photoDocxTemplate() {
+    var JSZip = await lib('JSZip'), z = new JSZip(), W = [3300, 2000, 2700, 1500];
+    function cell(t, o) {
+      o = o || {}; var rtl = HEB_RE.test(t), sz = o.s || 22;
+      return '<w:tc><w:tcPr><w:tcW w:w="' + o.w + '" w:type="dxa"/>' + (o.fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + o.fill + '"/>' : '') + '<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr>' + (rtl ? '<w:bidi/>' : '') + '<w:jc w:val="center"/></w:pPr><w:r><w:rPr>' + (o.b ? '<w:b/><w:bCs/>' : '') + (o.c ? '<w:color w:val="' + o.c + '"/>' : '') + '<w:sz w:val="' + sz + '"/><w:szCs w:val="' + sz + '"/>' + (rtl ? '<w:rtl/>' : '') + '</w:rPr><w:t xml:space="preserve">' + xesc(t) + '</w:t></w:r></w:p></w:tc>';
+    }
+    function row(cells, h, head) { return '<w:tr><w:trPr><w:cantSplit/>' + (h ? '<w:trHeight w:val="' + h + '" w:hRule="atLeast"/>' : '') + (head ? '<w:tblHeader/>' : '') + '</w:trPr>' + cells.join('') + '</w:tr>'; }
+    function para(t, o) { o = o || {}; var rtl = HEB_RE.test(t), sz = o.h ? 34 : o.s || 21; return '<w:p><w:pPr><w:spacing w:after="80"/>' + (rtl ? '<w:bidi/><w:jc w:val="right"/>' : '') + '</w:pPr><w:r><w:rPr>' + (o.h ? '<w:b/><w:bCs/>' : '') + (o.c ? '<w:color w:val="' + o.c + '"/>' : '') + '<w:sz w:val="' + sz + '"/><w:szCs w:val="' + sz + '"/>' + (rtl ? '<w:rtl/>' : '') + '</w:rPr><w:t xml:space="preserve">' + xesc(t) + '</w:t></w:r></w:p>'; }
+    var H = { b: 1, fill: 'E6EBFB' }, rows = [row([cell('Name · שם', Object.assign({ w: W[0] }, H)), cell('Class · כיתה', Object.assign({ w: W[1] }, H)), cell('Photo · תמונה', Object.assign({ w: W[2] }, H)), cell('Card # · מספר', Object.assign({ w: W[3], s: 18 }, H))], 520, true)];
+    for (var i = 0; i < 40; i++) rows.push(row([cell('', { w: W[0] }), cell('', { w: W[1] }), cell('', { w: W[2] }), cell('', { w: W[3] })], 1700));
+    var borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (b) { return '<w:' + b + ' w:val="single" w:sz="6" w:space="0" w:color="B7C1E2"/>'; }).join('');
+    var body = para('GishmaCard · students with photos · תלמידים עם תמונות', { h: 1 }) +
+      para('Write each student’s name and class, and paste a photo in the Photo box (copy the picture, click in the box, paste). Card # is optional — leave it empty and GishmaCard gives the next free number. Then drop this file into GishmaCard → Classes & cards → Import.', { c: '555555' }) +
+      para('כתבו את שם התלמיד והכיתה, והדביקו תמונה בתיבה "תמונה". מספר כרטיס — לא חובה. אחר כך גררו את הקובץ אל GishmaCard ← כיתות וכרטיסים ← ייבוא.', { c: '555555' }) +
+      '<w:tbl><w:tblPr><w:tblW w:w="9500" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>' + borders + '</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>' + W.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join('') + '</w:tblGrid>' + rows.join('') + '</w:tbl>' + para('');
+    z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    z.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1000" w:right="1100" w:bottom="1000" w:left="1100" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>');
+    await A.downloadFile('GishmaCard students with photos template.docx', await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+  }
+  A.photoDocxTemplate = photoDocxTemplate; A.docxTable = docxTable;
+
   A.importStudents = function () {
     A.modal('<div class="spread"><h2 style="margin:0">Import students</h2><button class="x" data-close aria-label="Close">✕</button></div>' +
-      '<p class="small muted">An Excel or CSV export from your school office works, or a Word or text file with one name per line. Hebrew or English column names are fine.</p>' +
+      '<p class="small muted">An Excel or CSV export from your school office works, or a Word or text file with one name per line. Hebrew or English column names are fine. <b>Photos:</b> use the Word template and paste a photo next to each name — or drop photos named after the students (<span dir="rtl">מנחם מענדל כהן.jpg</span>) or their card number (12.jpg), with or without the list.</p>' +
       '<div id="idrop"></div><div id="istep"></div>' +
-      '<div class="rowx" style="margin-top:12px"><button class="btn sm ghost" id="itpl">Download a template</button></div>', function (box, close) {
+      '<div class="rowx" style="margin-top:12px"><span class="small muted">Templates:</span><button class="btn sm ghost" id="itplw">📷 Word — names with photos</button><button class="btn sm ghost" id="itpl">Excel — names</button></div>', function (box, close) {
       box.classList.add('wide');
-      dropZone($('#idrop', box), { accept: '.xlsx,.xls,.csv,.tsv,.ods,.txt,.docx', title: 'Drop the student list here', hint: 'Excel, CSV, Word or text', onFiles: function (fs) { load(fs[0]); } });
+      dropZone($('#idrop', box), { multiple: true, accept: '.xlsx,.xls,.csv,.tsv,.ods,.txt,.docx,image/*', title: 'Drop the student list here', hint: 'Excel, CSV, Word or text — and photos', onFiles: function (fs) {
+        var imgs = fs.filter(isImg), docs = fs.filter(function (f) { return !isImg(f); });
+        if (docs.length) load(docs[0], imgs); else if (imgs.length) photosOnly(imgs);
+      } });
+      $('#itplw', box).onclick = function () { photoDocxTemplate().catch(function (e) { A.note(e.message || 'Could not make the template'); }); };
       $('#itpl', box).onclick = async function () {
         try {
           var XLSX = await lib('XLSX'), wb = XLSX.utils.book_new();
-          var ws = XLSX.utils.aoa_to_sheet([['Name · שם', 'Class · כיתה', 'Card # (optional) · מספר כרטיס'], ['מנחם מענדל כהן', 'כיתה ז׳', ''], ['לוי יצחק גרינברג', 'כיתה ז׳', ''], ['Yosef Levine', 'כיתה ח׳', '']]);
-          ws['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 28 }];
+          var ws = XLSX.utils.aoa_to_sheet([['Name · שם', 'Class · כיתה', 'Card # (optional) · מספר כרטיס', 'Photo file (optional) · תמונה'], ['מנחם מענדל כהן', 'כיתה ז׳', '', 'menachem.jpg'], ['לוי יצחק גרינברג', 'כיתה ז׳', '', ''], ['Yosef Levine', 'כיתה ח׳', '', '']]);
+          ws['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 28 }, { wch: 28 }];
           XLSX.utils.book_append_sheet(wb, ws, 'Students');
           await A.downloadFile('GishmaCard students template.xlsx', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]));
         } catch (e) { A.note(e.message || 'Could not make the template'); }
       };
-      async function load(f) {
+      async function load(f, imgs) {
         var st = $('#istep', box); st.innerHTML = '<p class="muted">Reading ' + esc(f.name) + '…</p>';
         try {
-          var rows;
+          var rows, ph = { files: imgs || [] };
+          if (DOC.test(f.name)) { var tb = await docxTable(f); if (tb) { ph.byRow = tb.photos; return mapping(tb.rows, guessStudents(tb.rows), f.name, ph); } }
           if (SHEET.test(f.name)) rows = await readRows(f);
           else rows = (await readText(f)).split(/\r?\n/).map(norm).filter(Boolean).map(function (l) { return [l.replace(/^\s*(\d+[.)]|[-•*])\s*/, '')]; });
           if (!rows.length) { st.innerHTML = '<p class="muted">That file looks empty.</p>'; return; }
-          mapping(rows, guessStudents(rows), f.name);
+          mapping(rows, guessStudents(rows), f.name, ph);
         } catch (e) { console.error(e); st.innerHTML = '<p class="muted">Couldn’t read that file: ' + esc(e.message || e) + '</p>'; }
       }
-      function mapping(rows, g, fname) {
+      // only photos: match each one to a student by its file name
+      function photosOnly(files) {
+        var st = $('#istep', box), find = photoFinder(files), used = new Set(), pairs = [];
+        A.S.classes.forEach(function (c) { (c.students || []).forEach(function (s) { var f = find(s.name, s.card); if (f && !used.has(f)) { used.add(f); pairs.push([c, s, f]); } }); });
+        var miss = files.filter(function (f) { return !used.has(f); });
+        st.innerHTML = '<div class="panel tint" style="margin-top:14px"><b>📷 ' + pairs.length + ' of ' + files.length + ' photos matched a student</b>' +
+          (pairs.length ? '<div class="names" style="margin-top:8px">' + pairs.slice(0, 40).map(function (x) { return '<span dir="auto">' + esc(x[1].name) + ' <span class="muted">← ' + esc(x[2].name) + '</span></span>'; }).join('') + '</div>' : '') +
+          (miss.length ? '<p class="small" style="margin:10px 0 0"><b>Not matched:</b> ' + miss.slice(0, 20).map(function (f) { return '<span dir="auto">' + esc(f.name) + '</span>'; }).join(', ') + (miss.length > 20 ? ' +' + (miss.length - 20) : '') + '</p><p class="small muted" style="margin:4px 0 0">Name each photo after the student (<span dir="rtl">מנחם מענדל כהן.jpg</span>) or the card number (12.jpg).</p>' : '') +
+          '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="phGo"' + (pairs.length ? '' : ' disabled') + '>Save ' + pairs.length + ' photo' + (pairs.length === 1 ? '' : 's') + '</button></div></div>';
+        $('#phGo', st).onclick = async function () {
+          var b = this, ok = 0, touched = {}; b.disabled = true;
+          for (var i = 0; i < pairs.length; i++) {
+            b.textContent = 'Saving… ' + (i + 1) + ' / ' + pairs.length;
+            try { await A.savePhoto(pairs[i][1].id, pairs[i][2]); var c = touched[pairs[i][0].id] = touched[pairs[i][0].id] || A.clone(pairs[i][0]); var s2 = (c.students || []).find(function (x) { return x.id === pairs[i][1].id; }); if (s2) s2.photo = Date.now(); ok++; } catch (e) { console.warn(e); }
+          }
+          for (var id in touched) { var c = touched[id]; await A.save('classes/' + id, { name: c.name, color: c.color, order: c.order || 0, rebbe: c.rebbe || '', students: c.students }); }
+          close(); A.note('📷 ' + ok + ' photos saved', 3500);
+        };
+      }
+      function mapping(rows, g, fname, ph) {
+        ph = ph || {}; var findPhoto = photoFinder(ph.files);
         var st = $('#istep', box), heads = g.header >= 0 ? rows[g.header] : null;
         function colOpts(sel, none) {
           var o = none ? '<option value="-1">— none —</option>' : '';
@@ -157,11 +229,12 @@
         if (g.map.cls < 0) $('#mDest', st).value = cls.length ? cls[0].id : '__new';
         function people() {
           var n = +$('#mName', st).value, fi = +$('#mFirst', st).value, la = +$('#mLast', st).value, c = +$('#mClass', st).value, k = +$('#mCard', st).value, out = [];
-          rows.slice(g.header + 1).forEach(function (r) {
+          rows.slice(g.header + 1).forEach(function (r, ri) {
             var name = n >= 0 && r[n] ? r[n] : [fi >= 0 ? r[fi] : '', la >= 0 ? r[la] : ''].filter(Boolean).join(' ');
             name = norm(name); if (!name) return;
-            var card = k >= 0 ? parseInt(r[k], 10) : NaN;
-            out.push({ name: name, cls: c >= 0 ? norm(r[c]) : '', card: card >= 1 && card <= 1000 ? card : null });
+            var card = k >= 0 ? parseInt(r[k], 10) : NaN; card = card >= 1 && card <= 1000 ? card : null;
+            var photo = (ph.byRow && ph.byRow[g.header + 1 + ri]) || findPhoto(name, card, g.map.photo >= 0 ? r[g.map.photo] : '');
+            out.push({ name: name, cls: c >= 0 ? norm(r[c]) : '', card: card, photo: photo || null });
           });
           return out;
         }
@@ -170,7 +243,8 @@
           $('#mNewWrap', st).hidden = dest !== '__new';
           var groups = {};
           p.forEach(function (x) { var key = dest === '__col' ? (x.cls || '(no class)') : dest === '__new' ? ($('#mNew', st).value || 'New class') : (cls.find(function (c) { return c.id === dest; }) || {}).name; (groups[key] = groups[key] || []).push(x); });
-          $('#mPrev', st).innerHTML = '<b>' + p.length + ' students</b> → ' + Object.keys(groups).map(function (k) { return '<span class="pill" style="margin:2px"><bdi>' + esc(k) + '</bdi> · ' + groups[k].length + '</span>'; }).join(' ') +
+          var nph = p.filter(function (x) { return x.photo; }).length;
+          $('#mPrev', st).innerHTML = '<b>' + p.length + ' students</b>' + (nph ? ' <span class="pill">📷 ' + nph + ' photo' + (nph > 1 ? 's' : '') + '</span>' : '') + ' → ' + Object.keys(groups).map(function (k) { return '<span class="pill" style="margin:2px"><bdi>' + esc(k) + '</bdi> · ' + groups[k].length + '</span>'; }).join(' ') +
             '<div class="names" style="margin-top:8px">' + p.slice(0, 24).map(function (x) { return '<span dir="auto">' + esc(x.name) + '</span>'; }).join('') + (p.length > 24 ? '<span>+' + (p.length - 24) + ' more</span>' : '') + '</div>';
         }
         st.addEventListener('change', preview); st.addEventListener('input', preview); preview();
@@ -188,16 +262,25 @@
             if (!byKey[key]) { byKey[key] = { id: A.newId(), name: name, color: A.COLORS[(A.S.classes.length + made) % A.COLORS.length], order: A.S.classes.length + made, students: [] }; made++; }
             return byKey[key];
           }
+          var pend = [];
           p.forEach(function (x) {
             var c = target(x); c.students = c.students || [];
-            if (skip && c.students.some(function (s) { return norm(s.name).toLowerCase() === x.name.toLowerCase(); })) { skipped++; return; }
+            var same = c.students.find(function (s) { return norm(s.name).toLowerCase() === x.name.toLowerCase(); });
+            if (skip && same) { skipped++; if (x.photo) { pend.push([same, x.photo]); touched[c.id] = c; } return; }
             var card = x.card && !used.has(x.card) ? x.card : null;
             if (!card) { for (var i = 1; i <= 1000; i++) if (!used.has(i)) { card = i; break; } }
             if (!card) return;
-            used.add(card); c.students.push({ id: A.newId(), name: x.name, card: card }); touched[c.id] = c; added++;
+            var ns = { id: A.newId(), name: x.name, card: card };
+            used.add(card); c.students.push(ns); touched[c.id] = c; added++;
+            if (x.photo) pend.push([ns, x.photo]);
           });
+          var phOk = 0;
+          for (var q = 0; q < pend.length; q++) {
+            b.textContent = 'Saving photos… ' + (q + 1) + ' / ' + pend.length;
+            try { await A.savePhoto(pend[q][0].id, pend[q][1]); pend[q][0].photo = Date.now(); phOk++; } catch (e) { console.warn(e); }
+          }
           for (var id in touched) { var c = touched[id]; await A.save('classes/' + id, { name: c.name, color: c.color, order: c.order || 0, rebbe: c.rebbe || '', students: c.students }); }
-          close(); A.note(added + ' students added' + (made ? ' · ' + made + ' new class' + (made > 1 ? 'es' : '') : '') + (skipped ? ' · ' + skipped + ' already there' : ''), 4000);
+          close(); A.note(added + ' students added' + (made ? ' · ' + made + ' new class' + (made > 1 ? 'es' : '') : '') + (skipped ? ' · ' + skipped + ' already there' : '') + (phOk ? ' · 📷 ' + phOk + ' photos' : ''), 4500);
         };
       }
     });
