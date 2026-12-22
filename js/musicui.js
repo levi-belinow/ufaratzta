@@ -52,7 +52,8 @@
 
   A.musicDialog = function () {
     var shared = Music.shared();
-    var draft = clone(Music.cfg()), saved = JSON.stringify(draft), cleanups = [], box = null, closeNow = null, lastSig = '';
+    var draft = clone(Music.cfg()); delete draft.links;   // song links are saved right away, apart from Save
+    var saved = JSON.stringify(draft), cleanups = [], box = null, closeNow = null, lastSig = '';
     function dirty() { return JSON.stringify(draft) !== saved; }
     function finish() {
       cleanups.forEach(function (f) { f(); }); cleanups = [];
@@ -102,6 +103,10 @@
       '<h3 style="margin-top:18px">🎨 Music style for the whole game</h3><p class="small muted" style="margin:-4px 0 10px">Each style has its own tune for every part of the game. Tap ▶ to listen.</p><div class="dstyles" id="mstyles"></div>' +
       '<h3 style="margin-top:18px">Your own songs</h3>' +
       '<div id="mdrop"></div><p class="small muted" id="mmsg" style="margin:6px 0 0"></p>' +
+      (window.Stream ? '<div class="mlink"><b>▶ Or a song from YouTube, Spotify or SoundCloud</b><span class="small muted">Find the song, press Share → Copy link, and paste it here. It plays through that service’s own player.</span>' +
+        '<div class="mlrow"><input id="mlurl" type="url" inputmode="url" autocomplete="off" placeholder="Paste a YouTube, YouTube Music, Spotify or SoundCloud link"><button type="button" class="btn" id="mladd">Add</button></div>' +
+        '<div class="mlopen"><span class="small muted">Find a song:</span><a class="chip yt" href="https://music.youtube.com" target="_blank" rel="noopener">YouTube Music ↗</a><a class="chip yt" href="https://www.youtube.com" target="_blank" rel="noopener">YouTube ↗</a><a class="chip sp" href="https://open.spotify.com" target="_blank" rel="noopener">Spotify ↗</a><a class="chip sc" href="https://soundcloud.com" target="_blank" rel="noopener">SoundCloud ↗</a></div>' +
+        '<p class="small muted" id="mlmsg" style="margin:0"></p></div>' : '') +
       '<div class="list" id="mlist" style="margin-top:8px"></div>' +
       '<h3 style="margin-top:18px">What plays when <span class="small muted" style="font-weight:600">— mix and match</span></h3><div class="stack" id="mslots"></div>' +
       '<div class="msavebar rowx" id="mfoot"></div>', function (b, close) {
@@ -115,6 +120,15 @@
         for (var i = 0; i < fs.length; i++) { msg.textContent = 'Adding ' + fs[i].name + '…'; try { await Music.addFile(fs[i]); n++; } catch (e) { A.note(e.message || 'Couldn’t add that file'); } }
         msg.textContent = n ? n + ' song' + (n > 1 ? 's' : '') + ' added. Now choose where each one plays below, and press Save.' : ''; draw();
       } });
+      if ($('#mladd', box)) {
+        var addLink = function () {
+          var inp = $('#mlurl', box), m = $('#mlmsg', box), v = inp.value.trim(); if (!v) { inp.focus(); return; }
+          if (!Stream.parse(v)) { m.textContent = 'That isn’t a song link from YouTube, Spotify or SoundCloud. Copy it from the song’s Share button.'; return; }
+          m.textContent = 'Adding…';
+          Music.addLink(v).then(function (t) { inp.value = ''; m.textContent = t.dup ? 'That song is already in your list.' : 'Added “' + t.name + '”. Now choose where it plays below, and press Save.'; draw(true, true); }, function (e) { m.textContent = (e && e.message) || 'Couldn’t add that link.'; });
+        };
+        $('#mladd', box).onclick = addLink; $('#mlurl', box).onkeydown = function (ev) { if (ev.key === 'Enter') addLink(); };
+      }
       addEventListener('gc-music-list', onList); addEventListener('gc-music-progress', onProg);
       footer(); draw();
     }, guard);
@@ -140,10 +154,11 @@
           b.textContent = '…'; Music.preview(id, 0, 0, t ? t.name : st.name).then(function () { b.dataset.on = '1'; b.textContent = '■'; });
         }; });
         $('#mlist', box).innerHTML = mine.map(function (t) {
+          if (t.link) return '<div class="item"><span class="mic lk ' + t.src + '" aria-hidden="true">' + (t.src === 'yt' ? '▶' : t.src === 'sp' ? '●' : '☁') + '</span><div class="grow"><b dir="auto">' + esc(t.name) + '</b><div class="small muted">From ' + Stream.name(t.id) + ' · <a href="' + esc(Stream.link(t.id)) + '" target="_blank" rel="noopener">open ↗</a></div></div><button class="btn sm ghost" data-pl="' + t.id + '" aria-label="Listen">▶</button><button class="x" data-del="' + t.id + '" aria-label="Remove song">✕</button></div>';
           return '<div class="item"><span class="mic' + (t.builtin ? ' bi' : '') + '" aria-hidden="true">' + (t.builtin ? '★' : '♫') + '</span><div class="grow"><b dir="auto">' + esc(t.name) + '</b>' + (t.builtin ? ' <span class="pill" style="font-size:11px">built-in</span>' : '<div class="small muted mwhere" data-st="' + t.id + '">' + whereText(t) + '</div>') + '</div><span class="small muted">' + mmss(t.duration) + '</span><button class="btn sm ghost" data-pl="' + t.id + '" aria-label="Listen">▶</button>' + (t.builtin ? '<span style="width:32px"></span>' : '<button class="x" data-del="' + t.id + '" aria-label="Delete song">✕</button>') + '</div>';
         }).join('') + (mine.length ? '' : '<p class="small muted" style="margin:6px 0 0">No songs of your own yet — the styles above are built in.</p>');
         $$('[data-pl]', box).forEach(function (bt) { bt.onclick = function () { if (bt.dataset.on) { Music.stop(); bt.dataset.on = ''; bt.textContent = '▶'; return; } var t = ls.find(function (x) { return x.id === bt.dataset.pl; }); bt.textContent = '…'; Music.preview(t.id, 0, 0, t.name).then(function () { bt.dataset.on = '1'; bt.textContent = '■'; }); }; });
-        $$('[data-del]', box).forEach(function (bt) { bt.onclick = function () { var t = ls.find(function (x) { return x.id === bt.dataset.del; }); A.confirm('Delete “' + t.name + '”' + (shared && t.where === 'school' ? ' from all your devices?' : ' from this device?'), 'Delete', function () { Object.keys(draft.slots).forEach(function (k) { if (draft.slots[k] && draft.slots[k].id === t.id) delete draft.slots[k]; }); Music.remove(t.id).then(function () { saved = JSON.stringify(Object.assign(JSON.parse(saved), { slots: Music.cfg().slots })); draw(); touch(); }); }); }; });
+        $$('[data-del]', box).forEach(function (bt) { bt.onclick = function () { var t = ls.find(function (x) { return x.id === bt.dataset.del; }); A.confirm(t.link ? 'Remove “' + t.name + '” from your songs?' : 'Delete “' + t.name + '”' + (shared && t.where === 'school' ? ' from all your devices?' : ' from this device?'), t.link ? 'Remove' : 'Delete', function () { Object.keys(draft.slots).forEach(function (k) { if (draft.slots[k] && draft.slots[k].id === t.id) delete draft.slots[k]; }); Music.remove(t.id).then(function () { saved = JSON.stringify(Object.assign(JSON.parse(saved), { slots: Music.cfg().slots })); draw(); touch(); }); }); }; });
         var sb = $('#mslots', box); sb.innerHTML = '';
         function withRot(o, rot) { if (rot && rot.length) o.rot = rot.map(function (r) { return { id: r.id }; }); return o; }
         function trackOptions(sel) {
@@ -177,6 +192,13 @@
           if (S[0] === 'reveal' && sl.id && sl.id !== 'keep') row.appendChild(turnsBox(sl));
           var tr = ls.find(function (t) { return t.id === sl.id; });
           if (!tr) return;
+          if (tr.link) {
+            var le = row.querySelector('.seg-ed');
+            le.innerHTML = '<div class="mlstart"><span class="small muted">Plays from ' + Stream.name(tr.id) + ' — ' + (S[0] === 'welcome' ? 'once when the site opens' : sl.once ? 'once' : 'over and over') + '</span><label class="small">Start at <input type="number" min="0" step="1" data-lss value="' + (+sl.start || 0) + '"> seconds</label><button type="button" class="btn sm ghost" data-lpl>▶ Listen</button></div>';
+            $('[data-lss]', le).onchange = function (e) { draft.slots[S[0]] = withRot({ id: tr.id, start: Math.max(0, Math.round(+e.target.value || 0)), end: 0, once: !!sl.once }, sl.rot); sl = draft.slots[S[0]]; touch(); };
+            $('[data-lpl]', le).onclick = function () { var b = this; if (b.dataset.on) { Music.stop(); b.dataset.on = ''; b.textContent = '▶ Listen'; return; } b.textContent = '…'; Music.preview(tr.id, +$('[data-lss]', le).value || 0, 0, tr.name).then(function () { b.dataset.on = '1'; b.textContent = '■ Stop'; }); };
+            return;
+          }
           var ed = row.querySelector('.seg-ed'), note = S[0] === 'welcome' ? 'plays once when the site opens' : sl.once ? 'plays once' : 'plays this part, over and over';
           function mount(t) { cleanups.push(segEditor(ed, t, sl, note, function (s1, e1) { draft.slots[S[0]] = withRot({ id: t.id, start: Math.round(s1 * 10) / 10, end: Math.round(e1 * 10) / 10, once: !!sl.once }, sl.rot); sl = draft.slots[S[0]]; touch(); })); }
           if (tr.peaks) mount(tr);

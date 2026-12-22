@@ -29,16 +29,17 @@
   function local() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
   function cfg() {
     var c = Object.assign({ on: true, vol: 0.7, autoplay: true, slots: {} }, local());
-    if (shared) { c.slots = shared.slots || {}; if (shared.autoplay != null) c.autoplay = shared.autoplay; }
-    c.slots = c.slots || {};
+    if (shared) { c.slots = shared.slots || {}; if (shared.autoplay != null) c.autoplay = shared.autoplay; c.links = shared.links || []; }
+    c.slots = c.slots || {}; c.links = c.links || [];
     return c;
   }
   function saveLocal(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { } }
   function saveCfg(c) {
+    if (!c.links) c.links = cfg().links;   // songs from YouTube, Spotify and SoundCloud stay unless they're removed
     saveLocal(c); applyVol();
     if (sdb && canWrite) {
-      shared = { slots: c.slots || {}, autoplay: c.autoplay !== false };
-      return sdb.doc('config/music').set({ slots: shared.slots, autoplay: shared.autoplay, updated: Date.now() });
+      shared = { slots: c.slots || {}, autoplay: c.autoplay !== false, links: c.links || [] };
+      return sdb.doc('config/music').set({ slots: shared.slots, autoplay: shared.autoplay, links: shared.links, updated: Date.now() });
     }
     return Promise.resolve();
   }
@@ -116,6 +117,7 @@
         return Object.assign({}, t, { where: where });
       });
       Object.keys(remote).forEach(function (id) { if (!seen[id]) { var m = remote[id]; out.push({ id: id, name: m.name, duration: m.duration, peaks: m.peaks, added: m.added, size: m.size, where: 'school', notHere: true }); } });
+      cfg().links.forEach(function (l) { out.push({ id: l.id, name: l.name, added: l.added, link: true, src: window.Stream ? Stream.kindOf(l.id) : '', where: 'link' }); });
       out.sort(function (a, b) { return (a.added || 0) - (b.added || 0); });
       return builtins().concat(out);
     });
@@ -127,7 +129,7 @@
     if (!AC) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; AC = new C(); master = AC.createGain(); master.connect(AC.destination); applyVol(); }
     return AC;
   }
-  function applyVol(c) { if (master) { c = c || cfg(); master.gain.setTargetAtTime(c.on ? c.vol : 0, AC.currentTime, 0.08); } }
+  function applyVol(c) { c = c || cfg(); if (master) master.gain.setTargetAtTime(c.on ? c.vol : 0, AC.currentTime, 0.08); if (window.Stream) Stream.setVol(c.on ? c.vol : 0); }
   function buffer(id) {
     if (bufs[id]) return bufs[id];
     if (/^bi:/.test(id)) { bufs[id] = Tunes.render(id, ctx().sampleRate); bufs[id].catch(function () { delete bufs[id]; }); return bufs[id]; }
@@ -137,9 +139,20 @@
   }
   function fadeOut(node, sec) {
     if (!node) return;
+    if (node.stream) { if (window.Stream) Stream.stop(sec); return; }
     try { var t = AC.currentTime; node.g.gain.cancelScheduledValues(t); node.g.gain.setValueAtTime(node.g.gain.value, t); node.g.gain.linearRampToValueAtTime(0, t + sec); node.src.stop(t + sec + 0.05); } catch (e) { }
   }
+  function isLink(id) { return !!(window.Stream && Stream.isStream(id)); }
   function play(sl, loop) {
+    if (isLink(sl.id)) {   // a song from YouTube, Spotify or SoundCloud: its own player plays it
+      var lk = sl.id + '|' + (sl.start || 0);
+      if (cur && cur.key === lk && cur.stream && loop && cur.loop) return Promise.resolve();
+      var me = { key: lk, stream: true, loop: loop, name: sl.name || '' }, was = cur; cur = me;
+      if (was && !was.stream) fadeOut(was, 0.9);
+      if (chan) try { chan.postMessage({ tab: TAB, prio: prio }); } catch (er) { }
+      ui();
+      return Stream.play(sl.id, { start: +sl.start || 0, loop: loop, name: sl.name || '', onEnd: function () { if (cur === me) { cur = null; ui(); } } }).catch(function () { if (cur === me) { cur = null; ui(); } });
+    }
     var c = ctx(); if (!c) return Promise.resolve();
     var key = sl.id + '|' + (sl.start || 0) + '|' + (sl.end || 0);
     if (cur && cur.key === key && loop && cur.loop) return Promise.resolve();
@@ -160,7 +173,7 @@
     }).catch(function (e) { console.warn('music', e); if (cur === my) cur = null; ui(); });
   }
   function stop(sec) { var o = cur; cur = null; fadeOut(o, sec == null ? 0.9 : sec); ui(); }
-  function position() { if (!cur || !cur.src || !AC) return null; var t = AC.currentTime - cur.t0, len = cur.e - cur.s; return { key: cur.key, at: cur.s + (cur.loop ? t % len : Math.min(t, len)) }; }
+  function position() { if (cur && cur.stream) { var sp = window.Stream && Stream.position(); return sp ? { key: cur.key, at: sp.at } : null; } if (!cur || !cur.src || !AC) return null; var t = AC.currentTime - cur.t0, len = cur.e - cur.s; return { key: cur.key, at: cur.s + (cur.loop ? t % len : Math.min(t, len)) }; }
 
   function scene(name, p, n) {
     prio = p || 1;
@@ -243,8 +256,24 @@
         return tx('readwrite', function (s) { s.put(t); }).then(function () { localCache = null; upload(t, f); changed(); return t; });
       });
   }
+  // a song from YouTube, Spotify or SoundCloud, by its link
+  function addLink(url, name) {
+    var L = window.Stream && Stream.parse(url); if (!L) return Promise.reject(new Error('That isn’t a YouTube, Spotify or SoundCloud song link.'));
+    var c = cfg(); if (c.links.some(function (l) { return l.id === L.id; })) return Promise.resolve({ id: L.id, dup: true });
+    return (name ? Promise.resolve(name) : Stream.title(L.id)).then(function (t) {
+      var item = { id: L.id, name: (t || (Stream.name(L.id) + ' song')).slice(0, 120), added: Date.now() };
+      var c2 = cfg(); c2.links = c2.links.concat([item]);
+      return saveCfg(c2).then(function () { changed(); return item; });
+    });
+  }
   function remove(id) {
     var c = cfg(), touched = false;
+    if (isLink(id)) {
+      c.links = c.links.filter(function (l) { return l.id !== id; });
+      Object.keys(c.slots).forEach(function (k) { var sl = c.slots[k]; if (!sl) return; if (sl.rot) sl.rot = sl.rot.filter(function (r) { return r && r.id !== id; }); if (sl.id === id) { var nx = (sl.rot || [])[0]; if (nx) c.slots[k] = Object.assign({}, nx, { rot: sl.rot.slice(1) }); else delete c.slots[k]; } });
+      if (cur && cur.key.indexOf(id + '|') === 0) stop(0.3);
+      return saveCfg(c).then(changed);
+    }
     Object.keys(c.slots).forEach(function (k) {
       var sl = c.slots[k]; if (!sl) return;
       if (sl.rot && sl.rot.some(function (r) { return r && r.id === id; })) { sl.rot = sl.rot.filter(function (r) { return r && r.id !== id; }); touched = true; }
@@ -310,7 +339,7 @@
 
   var openedThisLoad = false;
   window.Music = {
-    SLOTS: SLOTS, MAXMB: MAXUP / 1048576, cfg: cfg, saveCfg: saveCfg, list: list, addFile: addFile, remove: remove, scene: scene, attach: attach,
+    SLOTS: SLOTS, MAXMB: MAXUP / 1048576, cfg: cfg, saveCfg: saveCfg, list: list, addFile: addFile, addLink: addLink, isLink: isLink, remove: remove, scene: scene, attach: attach,
     preview: function (id, start, end, name) { unlocked = true; tapHint(false); ctx() && AC.resume(); wanted = null; return play({ id: id, start: start, end: end, name: name }, false); },
     stop: function () { wanted = null; stop(0.3); }, position: position, playing: function () { return !!cur; },
     toggle: function () { var c = cfg(); c.on = !c.on; saveLocal(c); applyVol(); if (!c.on) tapHint(false); return c.on; },
@@ -330,7 +359,7 @@
     tryVol: function (c) { applyVol(c); }, resetVol: function () { applyVol(); },
     status: function (id) { return up[id] || null; },
     shared: function () { return !!(sdb && songsOK); }, canSave: function () { return !sdb || canWrite; },
-    peaks: function (id) { if (peakCache[id]) return Promise.resolve(peakCache[id]); return buffer(id).then(function (b) { peakCache[id] = peaksOf(b, 360); return peakCache[id]; }); },
+    peaks: function (id) { if (isLink(id)) return Promise.reject(new Error('link')); if (peakCache[id]) return Promise.resolve(peakCache[id]); return buffer(id).then(function (b) { peakCache[id] = peaksOf(b, 360); return peakCache[id]; }); },
     // the opening music: every time the site is opened on the home page, for the person running the game (not on teachers' scanners)
     opening: function (ok) {
       if (!ok || openedThisLoad) return;
