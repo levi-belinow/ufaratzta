@@ -4,13 +4,21 @@
   var A = window.App, $ = A.$, $$ = A.$$, esc = A.esc, LET = A.LET;
   function offAll(list) { list.forEach(function (u) { u(); }); list.length = 0; }
   function cls(g, id) { return (g.classes || []).find(function (c) { return c.id === id; }) || { name: '?', color: '#888' }; }
+  // disqualified: dq.g = for the whole game, dq.q[question] = for one question; keys 's' + card number (a student) or 'c' + class id
+  function outClass(g, cid, qi) { var d = (g && g.dq) || {}; return !!((d.g && d.g['c' + cid]) || (qi != null && d.q && d.q[qi] && d.q[qi]['c' + cid])); }
+  function outStud(g, card, qi) { var d = (g && g.dq) || {}, r = ((g && g.roster) || {})[card]; return !!((d.g && d.g['s' + card]) || (qi != null && d.q && d.q[qi] && d.q[qi]['s' + card]) || (r && outClass(g, r[1], qi))); }
+  A.outClass = outClass; A.outStud = outStud;
+  // class % scoring: every 10% of the class that answers correctly earns the question's points (1 point → up to 10, 2 → up to 20 …); only whole 10% steps count
+  function pctPts(ok, n, P) { return n ? Math.floor(ok * 10 / n + 1e-9) * P : 0; }
+  A.pctPts = pctPts;
   function ranked(g, totals, tbw) {
     var T = totals || g.totals || {}, W = tbw || g.tbw || {};
-    return (g.classes || []).slice().sort(function (a, b) { return ((T[b.id] || 0) - (T[a.id] || 0)) || ((W[b.id] || 0) - (W[a.id] || 0)); });
+    // a class disqualified for the whole game drops to the bottom
+    return (g.classes || []).slice().sort(function (a, b) { return (outClass(g, a.id) - outClass(g, b.id)) || ((T[b.id] || 0) - (T[a.id] || 0)) || ((W[b.id] || 0) - (W[a.id] || 0)); });
   }
   // the highest tie among the places that matter (top 3, or every place with a prize)
   function tieGroup(G0) {
-    var r = ranked(G0), W = G0.tbw || {}, N = Math.min(r.length, Math.max(3, (G0.prizes || []).filter(Boolean).length));
+    var r = ranked(G0).filter(function (c) { return !outClass(G0, c.id); }), W = G0.tbw || {}, N = Math.min(r.length, Math.max(3, (G0.prizes || []).filter(Boolean).length));
     var key = function (c) { return (G0.totals[c.id] || 0) + ':' + (W[c.id] || 0); };
     for (var i = 0; i < N; i++) { var grp = r.filter(function (c) { return key(c) === key(r[i]); }); if (grp.length > 1) return { place: i + 1, ids: grp.map(function (c) { return c.id; }) }; }
     return null;
@@ -94,7 +102,7 @@
     var game = g(), merged = A.merged(), res = score(game, qi, merged, A.G.results);
     var totals = A.clone(game.totals || {}), log = (game.log || []).slice(), now = Date.now();
     game.classes.forEach(function (c) { var p = res.per[c.id]; totals[c.id] = (totals[c.id] || 0) + p.pts + p.bonus; });
-    res.bonuses.forEach(function (b) { log.push({ id: A.newId(), t: now, c: b.c, pts: b.pts, why: b.why, kind: 'bonus', q: qi }); });
+    res.bonuses.forEach(function (b) { log.push({ id: A.newId(), t: now, c: b.c, pts: b.pts, why: b.why, kind: 'bonus', q: qi, src: b.src || 'auto' }); });
     var tbw = A.clone(game.tbw || {}); (res.tbWin || []).forEach(function (id) { tbw[id] = (tbw[id] || 0) + 1; });
     var before = ranked(game).map(function (c) { return c.id; }), after = ranked(game, totals, tbw).map(function (c) { return c.id; }), up = null, upBy = 0;
     after.forEach(function (id, i) { var d = before.indexOf(id) - i; if (d > upBy) { upBy = d; up = id; } });
@@ -124,6 +132,45 @@
     var totals = A.clone(game.totals || {}); totals[e.c] = (totals[e.c] || 0) - e.pts;
     return upd({ totals: totals, log: game.log.filter(function (x) { return x.id !== id; }) });
   };
+  // disqualify a student ('s' + card) or a class ('c' + id) for this question (scope 'q') or the whole game ('g'); on = false brings them back
+  H.dq = async function (key, scope, on) {
+    var game = g(), qi = game.q, dq = A.clone(game.dq || {}); dq.g = dq.g || {}; dq.q = dq.q || {};
+    if (on) { if (scope === 'g') dq.g[key] = true; else { dq.q[qi] = dq.q[qi] || {}; dq.q[qi][key] = true; } }
+    else { if (dq.g[key]) dq.g[key] = false; if (dq.q[qi] && dq.q[qi][key]) dq.q[qi][key] = false; }
+    await upd({ dq: dq });
+    if ((g().scored || {})[qi]) await H.rescore(qi);   // already revealed: work this question's points out again
+  };
+  H.rescore = async function (qi) {
+    var game = g(), rq = A.G.results && A.G.results.q && A.G.results.q[qi]; if (!rq || !rq.resp) return;
+    var merged = {}; Object.keys(rq.resp).forEach(function (c) { merged[c] = [rq.resp[c]]; });
+    var res = score(Object.assign({}, game, { cfg: Object.assign({}, game.cfg || {}, { streakN: 0 }) }), qi, merged, null);   // streaks were counted at the reveal
+    var totals = A.clone(game.totals || {}), now = Date.now(), cleared = game.bonusCleared && game.bonusCleared[qi];
+    var isSk = function (e) { return e.src === 'streak' || / in a row!$/.test(e.why || ''); };
+    var log = (game.log || []).filter(function (e) {
+      if (e.kind === 'bonus' && e.q === qi && (!isSk(e) || outClass(game, e.c, qi))) { totals[e.c] = (totals[e.c] || 0) - e.pts; return false; }
+      return true;
+    });
+    game.classes.forEach(function (c) { var o = (rq.per || {})[c.id] || {}; totals[c.id] = (totals[c.id] || 0) - (o.pts || 0) + res.per[c.id].pts; });
+    var shown = [];
+    if (!cleared) res.bonuses.forEach(function (b) { totals[b.c] = (totals[b.c] || 0) + b.pts; log.push({ id: A.newId(), t: now, c: b.c, pts: b.pts, why: b.why, kind: 'bonus', q: qi, src: 'auto' }); shown.push(b); });
+    game.classes.forEach(function (c) { res.per[c.id].bonus = 0; });
+    log.forEach(function (e) { if (e.kind === 'bonus' && e.q === qi && res.per[e.c]) { res.per[e.c].bonus += e.pts; if (isSk(e)) shown.push({ c: e.c, pts: e.pts, why: e.why, src: 'streak' }); } });
+    var stud = {}; Object.keys(rq.resp).forEach(function (c) { stud[c] = outStud(game, c, qi) ? 0 : ((rq.stud || {})[c] || (res.stud[c] || 0)); });
+    var rq2 = {}; rq2[qi] = { resp: rq.resp, per: res.per, stud: stud, counts: res.counts };
+    await A.save('results/' + gid(), { q: rq2 }, 'update');
+    var p = { totals: totals, log: log };
+    if (game.last && game.last.q === qi) p.last = Object.assign({}, game.last, { per: res.per, counts: res.counts, bonuses: shown });
+    await upd(p);
+  };
+  // take away every bonus and behaviour point given in this game
+  H.clearLog = function () {
+    var game = g(), totals = A.clone(game.totals || {}), bc = Object.assign({}, game.bonusCleared || {});
+    (game.log || []).forEach(function (e) { totals[e.c] = (totals[e.c] || 0) - e.pts; });
+    Object.keys(game.scored || {}).forEach(function (k) { bc[k] = true; });
+    var p = { totals: totals, log: [], bonusCleared: bc };
+    if (game.last && game.last.per) { var per = A.clone(game.last.per); Object.keys(per).forEach(function (k) { per[k].bonus = 0; }); p.last = Object.assign({}, game.last, { per: per, bonuses: [] }); }
+    return upd(p);
+  };
   H.pick = function (cid) {
     var G0 = g(), r = G0.roster || {}, pool = Object.keys(r).filter(function (c) { return !cid || r[c][1] === cid; });
     if (!pool.length) { A.note('No students to pick from.'); return Promise.resolve(); }
@@ -138,41 +185,46 @@
     var P = (+Q.points || 0) * (Q.double ? 2 : 1), scored = Q.kind !== 'survey' && Q.mode !== 'none' && right.length;
     var counts = [0, 0, 0, 0], per = {}, resp = {}, stud = {}, bonuses = [], isTb = !!Q.tb, tbSet = Q.tbClasses || [], tbWin = null, hot = null;
     var streak = Object.assign({}, (results && results.streak) || {});
-    game.classes.forEach(function (c) { per[c.id] = { n: c.n, ans: 0, ok: 0, pts: 0, bonus: 0 }; });
+    var out = function (card) { return outStud(game, card, qi); }, nOut = {};
+    Object.keys(roster).forEach(function (card) { if (out(card)) nOut[roster[card][1]] = (nOut[roster[card][1]] || 0) + 1; });
+    // a disqualified student doesn't count at all (not for the class's % either); a disqualified class gets nothing this question
+    game.classes.forEach(function (c) { var dq = outClass(game, c.id, qi); per[c.id] = { n: dq ? c.n : Math.max(0, c.n - (nOut[c.id] || 0)), ans: 0, ok: 0, pts: 0, bonus: 0, dq: dq, out: dq ? 0 : (nOut[c.id] || 0) }; });
     Object.keys(merged).forEach(function (card) {
       var r = roster[card], a = merged[card][0]; if (!r || a >= nCh) return;
-      resp[card] = a; counts[a]++;
+      resp[card] = a; if (out(card)) return;
+      counts[a]++;
       var pc = per[r[1]]; if (!pc || (isTb && tbSet.indexOf(r[1]) < 0)) return;
       pc.ans++; if (right.indexOf(a) >= 0) pc.ok++;
     });
     if (isTb) {
-      var best = -1; tbSet.forEach(function (id) { var pc = per[id]; if (pc && pc.n) best = Math.max(best, pc.ok / pc.n); });
-      var win = tbSet.filter(function (id) { var pc = per[id]; return pc && pc.n && pc.ok / pc.n === best; });
+      var best = -1; tbSet.forEach(function (id) { var pc = per[id]; if (pc && pc.n && !pc.dq) best = Math.max(best, pc.ok / pc.n); });
+      var win = tbSet.filter(function (id) { var pc = per[id]; return pc && pc.n && !pc.dq && pc.ok / pc.n === best; });
       tbWin = win.length && win.length < tbSet.length ? win : [];
       Object.keys(resp).forEach(function (card) { stud[card] = 0; });
     } else if (scored) {
       game.classes.forEach(function (c) {
         var pc = per[c.id];
-        if (Q.mode === 'each') pc.pts = P * pc.ok - (+Q.penalty || 0) * (pc.ans - pc.ok);
-        else if (Q.mode === 'percent') pc.pts = pc.n ? Math.round(P * pc.ok / pc.n) : 0;
+        if (pc.dq) pc.pts = 0;
+        else if (Q.mode === 'each') pc.pts = P * pc.ok - (+Q.penalty || 0) * (pc.ans - pc.ok);
+        else if (Q.mode === 'percent') pc.pts = pctPts(pc.ok, pc.n, P);
         else if (Q.mode === 'all') pc.pts = pc.n && pc.ok * 100 / pc.n >= (+Q.thr || 80) ? P : 0;
       });
-      Object.keys(resp).forEach(function (card) { var ok = right.indexOf(resp[card]) >= 0; stud[card] = ok ? P : (Q.mode === 'each' ? -(+Q.penalty || 0) : 0); });
-      var add = function (cid, pts, why) { if (pts) { per[cid].bonus += pts; bonuses.push({ c: cid, pts: pts, why: why }); } };
+      Object.keys(resp).forEach(function (card) { if (out(card)) { stud[card] = 0; return; } var ok = right.indexOf(resp[card]) >= 0; stud[card] = ok ? (Q.mode === 'percent' ? P * 10 : P) : (Q.mode === 'each' ? -(+Q.penalty || 0) : 0); });
+      var add = function (cid, pts, why, src) { if (pts && !per[cid].dq) { per[cid].bonus += pts; bonuses.push({ c: cid, pts: pts, why: why, src: src || 'auto' }); } };
       game.classes.forEach(function (c) {
-        var pc = per[c.id]; if (!pc.n) return;
+        var pc = per[c.id]; if (!pc.n || pc.dq) return;
         if (cfg.achdusPts && pc.ok === pc.n) add(c.id, cfg.achdusPts, 'Achdus! Whole class correct');
         if (cfg.allAnsweredPts && pc.ans === pc.n) add(c.id, cfg.allAnsweredPts, 'Everyone answered');
       });
       if (cfg.roundWinPts && game.classes.length > 1) {
-        var best = 0; game.classes.forEach(function (c) { var pc = per[c.id]; if (pc.n) best = Math.max(best, pc.ok / pc.n); });
-        if (best > 0) game.classes.forEach(function (c) { var pc = per[c.id]; if (pc.n && pc.ok / pc.n === best) add(c.id, cfg.roundWinPts, 'Top class this round'); });
+        var best = 0; game.classes.forEach(function (c) { var pc = per[c.id]; if (pc.n && !pc.dq) best = Math.max(best, pc.ok / pc.n); });
+        if (best > 0) game.classes.forEach(function (c) { var pc = per[c.id]; if (pc.n && !pc.dq && pc.ok / pc.n === best) add(c.id, cfg.roundWinPts, 'Top class this round'); });
       }
       // streaks: N right in a row (and 2N, 3N…) — a shout-out on the projector, and bonus points if they're turned on
       if (cfg.streakN) {
         var hits = {}, hotL = [];
         Object.keys(roster).forEach(function (card) {
-          if (!(card in resp)) return;
+          if (!(card in resp) || out(card)) return;
           if (right.indexOf(resp[card]) >= 0) {
             streak[card] = (streak[card] || 0) + 1;
             if (streak[card] % cfg.streakN === 0) {
@@ -185,7 +237,7 @@
         if (cfg.streakPts) Object.keys(hits).forEach(function (cid) {
           if (!per[cid]) return;
           var h = hits[cid];
-          add(cid, h.length * cfg.streakPts, (h.length === 1 && !cfg.anon ? h[0] : h.length + (h.length === 1 ? ' student' : ' students')) + ' — ' + cfg.streakN + ' in a row!');
+          add(cid, h.length * cfg.streakPts, (h.length === 1 && !cfg.anon ? h[0] : h.length + (h.length === 1 ? ' student' : ' students')) + ' — ' + cfg.streakN + ' in a row!', 'streak');
         });
         if (hotL.length) {
           hotL.sort(function (a, b) { return b[2] - a[2]; });
@@ -340,13 +392,35 @@
     return Promise.resolve().then(fn).catch(function (e) { console.error(e); A.note('That didn’t work — try again.'); }).finally(function () { if (btn) btn.disabled = false; });
   };
 
-  /* behaviour points chooser */
+  /* disqualify: the buttons for a class or a student */
+  function dqButtons(G0, key, isOut, outG) {
+    var inQ = G0.phase !== 'lobby' && G0.phase !== 'end', qn = (G0.questions[G0.q] || {}).tb ? 'the tiebreak' : 'question ' + (G0.q + 1);
+    if (isOut) return '<button class="btn" data-dq="back">↩ Bring back' + (outG ? '' : ' for ' + qn) + '</button>';
+    return (inQ ? '<button class="btn ghost red" data-dq="q">⛔ For ' + qn + '</button>' : '') + '<button class="btn ghost red" data-dq="g">⛔ For the whole game</button>';
+  }
+  function bindDq(box, key, close) {
+    $$('[data-dq]', box).forEach(function (b) { b.onclick = function () { var v = b.dataset.dq; A.run(b, function () { return H.dq(key, v, v !== 'back'); }).then(close); }; });
+  }
+  A.dqStudent = function (card) {
+    var G0 = g(), r = (G0.roster || {})[card]; if (!r) return;
+    var c = cls(G0, r[1]), clsOut = outClass(G0, r[1], G0.q), d = G0.dq || {}, outG = !!(d.g && d.g['s' + card]), isOut = outG || !!(d.q && d.q[G0.q] && d.q[G0.q]['s' + card]);
+    var scored = (G0.scored || {})[G0.q];
+    A.modal('<h3>⛔ <bdi>' + esc(r[0]) + '</bdi></h3><p class="small muted" style="margin-top:-4px"><bdi>' + esc(c.name) + '</bdi> · card #' + esc(card) + '</p>' +
+      (clsOut ? '<p>The whole class is disqualified' + (outClass(G0, r[1]) ? ' for the game' : ' for this question') + '. Bring the class back from the scoreboard.</p>' :
+        '<p class="small">' + (isOut ? 'Disqualified ' + (outG ? 'for the whole game' : 'for this question') + '. Their answer doesn’t count.' : 'Their answer won’t count — not for them and not for their class’s % (the class is worked out without them). Out for the whole game also means they can’t be in the top 3.') + (scored ? ' This question’s points will be worked out again.' : '') + '</p><div class="rowx" style="margin-top:10px">' + dqButtons(G0, 's' + card, isOut, outG) + '</div>') +
+      '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Close</button></div>', function (box, close) { bindDq(box, 's' + card, close); });
+  };
+
+  /* behaviour points chooser (and disqualify the class) */
   A.pointsDialog = function (cid) {
     var G0 = g(), c = cls(G0, cid), s = A.settings();
+    var d = G0.dq || {}, outG = !!(d.g && d.g['c' + cid]), isOut = outG || !!(d.q && d.q[G0.q] && d.q[G0.q]['c' + cid]), scored = (G0.scored || {})[G0.q];
     A.modal('<h3><span class="swatch" style="display:inline-block;vertical-align:middle;background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></h3>' +
       '<div class="rowx" style="margin:10px 0">' + s.behaviors.map(function (b, i) { return '<button class="chip ' + (b.pts >= 0 ? 'plus' : 'minus') + '" data-i="' + i + '"><b>' + (b.pts > 0 ? '+' : '') + b.pts + '</b> <span dir="auto">' + esc(b.label) + '</span></button>'; }).join('') + '</div>' +
       '<div class="f2"><div><label for="cp">Other amount</label><input id="cp" type="number" placeholder="e.g. 10 or -5"></div><div><label for="cw">Reason</label><input id="cw" dir="auto" placeholder="Why?"></div></div>' +
-      '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Close</button><button class="btn" id="cgo">Give points</button></div>', function (box, close) {
+      '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Close</button><button class="btn" id="cgo">Give points</button></div>' +
+      '<div class="dqbox"><b>⛔ Disqualify the class</b><p class="small muted">' + (isOut ? 'Out ' + (outG ? 'of the whole game — it can’t win and stays at the bottom of the standings.' : 'for this question — no points or bonuses for it.') : 'For one question: no points or bonuses for it. For the whole game: it drops out of the standings and can’t win.') + (scored && !isOut ? ' This question’s points will be worked out again.' : '') + '</p><div class="rowx">' + dqButtons(G0, 'c' + cid, isOut, outG) + '</div></div>', function (box, close) {
+      bindDq(box, 'c' + cid, close);
       $$('[data-i]', box).forEach(function (b) { b.onclick = function () { var x = s.behaviors[+b.dataset.i]; H.points(cid, x.pts, x.label); close(); }; });
       $('#cgo', box).onclick = function () { var p = parseInt($('#cp', box).value, 10); if (!p) return; H.points(cid, p, $('#cw', box).value.trim() || (p > 0 ? 'Bonus' : 'Points off')); close(); };
     });
@@ -527,12 +601,10 @@
             (showQ ? '<div class="panel"><div class="spread"><h3 style="margin:0">Answers in: ' + answered + ' of ' + total + '</h3>' + (done ? '' : '<span class="small muted">' + scanners + ' scanner' + (scanners === 1 ? '' : 's') + ' this round</span>') + '</div><div class="stack" style="margin-top:10px">' +
               G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div><div class="spread small"><span><span class="dot" style="background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></span><span>' + perC[c.id] + ' / ' + c.n + '</span></div><div class="bar"><i style="width:' + pct + '%;background:' + esc(c.color) + '"></i></div></div>'; }).join('') + '</div></div>' + whoPanel(G0, done) : '') +
             '</div><div class="stack">' +
-            '<div class="panel"><div class="spread"><h3 style="margin:0">Scoreboard</h3><span class="small muted">Tap a class to give or take points</span></div><div class="list" style="margin-top:10px">' +
-            ranked(G0).map(function (c, i) { return '<button class="team" data-c="' + esc(c.id) + '" style="border:0;cursor:pointer;text-align:start;color:inherit;font:inherit"><span class="rk muted">' + (i + 1) + '</span><span><span class="dot" style="background:' + esc(c.color) + '"></span> <b dir="auto">' + esc(c.name) + '</b></span><span class="pts">' + (G0.totals[c.id] || 0) + '</span><span class="chip plus" style="min-height:32px;padding:4px 10px">±</span></button>'; }).join('') + '</div></div>' +
+            '<div class="panel"><div class="spread"><h3 style="margin:0">Scoreboard</h3><span class="small muted">Tap a class to give or take points, or to disqualify it</span></div><div class="list" style="margin-top:10px">' +
+            ranked(G0).map(function (c, i) { return '<button class="team" data-c="' + esc(c.id) + '" style="border:0;cursor:pointer;text-align:start;color:inherit;font:inherit"><span class="rk muted">' + (i + 1) + '</span><span><span class="dot" style="background:' + esc(c.color) + '"></span> <b dir="auto">' + esc(c.name) + '</b>' + (outClass(G0, c.id, G0.q) ? ' <span class="dqtag">⛔ ' + (outClass(G0, c.id) ? 'Out of the game' : 'Out this question') + '</span>' : '') + '</span><span class="pts">' + (G0.totals[c.id] || 0) + '</span><span class="chip plus" style="min-height:32px;padding:4px 10px">±</span></button>'; }).join('') + '</div></div>' +
             (A.musicStyles ? '<div class="panel"><div class="spread"><h3 style="margin:0">🎵 Music</h3><button class="btn sm ghost" id="lmusic">More</button></div><div style="margin-top:10px">' + A.musicStyles(true) + '</div></div>' : '') +
-            '<div class="panel"><div class="spread"><h3 style="margin:0">Pick a student</h3><div class="rowx"><select id="pkc" style="width:auto"><option value="">All classes</option>' + G0.classes.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select><button class="btn sm" id="pkgo">Pick</button></div></div>' +
-            (G0.pick && G0.roster[G0.pick.card] ? '<div class="picked" style="margin-top:10px"><span class="small muted">Last pick</span><bdi>' + esc(G0.roster[G0.pick.card][0]) + '</bdi><span class="small muted">· <bdi>' + esc(cls(G0, G0.roster[G0.pick.card][1]).name) + '</bdi></span></div>' : '<p class="small muted" style="margin:8px 0 0">Spins the names on the projector and lands on one student.</p>') + '</div>' +
-            '<div class="panel"><h3>Bonuses & behaviour</h3><div class="list log">' + ((G0.log || []).slice().reverse().slice(0, 40).map(function (e) {
+            '<div class="panel"><div class="spread"><h3 style="margin:0">Bonuses & behaviour</h3>' + ((G0.log || []).length ? '<button class="btn sm ghost red" id="clrB">🧹 Clear all</button>' : '') + '</div><div class="list log" style="margin-top:10px">' + ((G0.log || []).slice().reverse().slice(0, 40).map(function (e) {
               var c = cls(G0, e.c); return '<div class="item"><b style="color:' + (e.pts >= 0 ? 'var(--ok)' : 'var(--bad)') + '">' + (e.pts > 0 ? '+' : '') + e.pts + '</b><span class="grow"><span dir="auto">' + esc(c.name) + '</span> · <span dir="auto">' + esc(e.why) + '</span></span><button class="x" data-undo="' + esc(e.id) + '" aria-label="Undo">↶</button></div>';
             }).join('') || '<p class="small muted">Nothing yet.</p>') + '</div></div></div></div>';
           if ($('#act', el)) $('#act', el).onclick = function () { A.run(this, act[1]); };
@@ -541,24 +613,31 @@
           if ($('#abPause', el)) $('#abPause', el).onclick = function () { A.run(this, G0.paused ? H.resume : H.pause); };
           if ($('#abMode', el)) $('#abMode', el).onclick = function () { A.run(this, function () { return H.setAuto(!auto(G0)); }); };
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
-          $('#pkgo', el).onclick = function () { A.run(this, function () { return H.pick($('#pkc', el).value || null); }); };
           if (A.bindMusicStyles) A.bindMusicStyles(el); if ($('#lmusic', el)) $('#lmusic', el).onclick = function () { A.musicDialog(); };
           $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = A.invite;
           $('#lmore', el).onclick = function () {   // phones: the same buttons, in a sheet from the bottom
             var sh = document.createElement('div'); sh.className = 'sheet';
             sh.innerHTML = '<div class="sheetbox"><span class="grab" aria-hidden="true"></span><div class="lsheet">' +
-              '<a href="#screen">🖥️ <b>Open the projector screen</b></a><a href="#scan">📷 <b>Open the scanner</b></a><button data-l="inv">👥 <b>Invite people to scan</b></button><button data-l="new">＋ <b>Start a new game</b></button><button data-l="end" class="red">■ <b>End this game</b></button></div></div>';
+              '<a href="#screen">🖥️ <b>Open the projector screen</b></a><a href="#scan">📷 <b>Open the scanner</b></a><button data-l="inv">👥 <b>Invite people to scan</b></button>' + ((G0.log || []).length ? '<button data-l="clr">🧹 <b>Clear all bonuses</b></button>' : '') + '<button data-l="new">＋ <b>Start a new game</b></button><button data-l="end" class="red">■ <b>End this game</b></button></div></div>';
             function close() { sh.classList.add('out'); setTimeout(function () { sh.remove(); }, 180); }
             sh.onclick = function (e) {
               var b = e.target.closest('[data-l]'); if (e.target === sh || e.target.closest('a')) return close(); if (!b) return; close();
-              if (b.dataset.l === 'inv') A.invite(); else if (b.dataset.l === 'new') A.newGame(); else A.confirm('End the game now?', 'End game', function () { H.end(); });
+              if (b.dataset.l === 'inv') A.invite(); else if (b.dataset.l === 'clr') clearBonuses(); else if (b.dataset.l === 'new') A.newGame(); else A.confirm('End the game now?', 'End game', function () { H.end(); });
             };
             document.body.appendChild(sh);
           };
           $('#endG', el).onclick = function () { A.confirm('End the game now?', 'End game', function () { H.end(); }); };
           $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
           $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
+          if ($('#clrB', el)) $('#clrB', el).onclick = clearBonuses;
+          $$('[data-dqs]', el).forEach(function (b) { b.onclick = function () { A.dqStudent(b.dataset.dqs); }; });
           timer();
+        }
+        function clearBonuses() {
+          var G0 = g(), n = (G0.log || []).length, sum = {};
+          (G0.log || []).forEach(function (e) { sum[e.c] = (sum[e.c] || 0) + e.pts; });
+          var lines = G0.classes.filter(function (c) { return sum[c.id]; }).map(function (c) { return '\u2068' + c.name + '\u2069 ' + (sum[c.id] > 0 ? '−' : '+') + Math.abs(sum[c.id]); }).join(' · ');
+          A.confirm('Clear all ' + n + ' bonus' + (n === 1 ? '' : 'es') + ' in this game? The points go back: ' + lines + '.', 'Clear all', function () { A.run(null, H.clearLog).then(function () { A.note('Bonuses cleared'); }); });
         }
         function autoBar(G0) {
           var a = auto(G0);
@@ -580,13 +659,13 @@
           var body = G0.classes.map(function (c) {
             var cards = Object.keys(roster).filter(function (k) { return roster[k][1] === c.id; }).sort(function (a, b) { return a - b; });
             var got = cards.filter(function (k) { return ans[k] != null; }).length;
-            return '<div class="whocls"><div class="spread small"><b><span class="dot" style="background:' + esc(c.color) + '"></span> <bdi>' + esc(c.name) + '</bdi></b><span class="muted">' + got + ' / ' + cards.length + '</span></div><div class="whogrid">' +
+            return '<div class="whocls"><div class="spread small"><b><span class="dot" style="background:' + esc(c.color) + '"></span> <bdi>' + esc(c.name) + '</bdi>' + (outClass(G0, c.id, G0.q) ? ' <span class="dqtag">⛔ Disqualified</span>' : '') + '</b><span class="muted">' + got + ' / ' + cards.length + '</span></div><div class="whogrid">' +
               cards.map(function (k) {
-                var a = ans[k], st = a == null ? 'none' : marks ? (right.indexOf(a) >= 0 ? 'ok' : 'no') : '';
-                return '<span class="w ' + st + '">' + (a == null ? '<span class="L Lx"><i>–</i></span>' : A.Lb(a)) + '<bdi>' + esc(roster[k][0]) + '</bdi>' + (st === 'ok' ? '<b class="tk">✓</b>' : st === 'no' ? '<b class="tx">✗</b>' : '') + '</span>';
+                var a = ans[k], dq = outStud(G0, k, G0.q), st = dq ? 'dq' : a == null ? 'none' : marks ? (right.indexOf(a) >= 0 ? 'ok' : 'no') : '';
+                return '<button type="button" class="w ' + st + '" data-dqs="' + esc(k) + '" title="Tap to disqualify or bring back">' + (dq ? '<span class="L Lx"><i>⛔</i></span>' : a == null ? '<span class="L Lx"><i>–</i></span>' : A.Lb(a)) + '<bdi>' + esc(roster[k][0]) + '</bdi>' + (st === 'ok' ? '<b class="tk">✓</b>' : st === 'no' ? '<b class="tx">✗</b>' : '') + '</button>';
               }).join('') + '</div></div>';
           }).join('');
-          return '<details class="panel who" id="who"' + (whoOpen ? ' open' : '') + '><summary><span><b>Who answered what</b><span class="small muted" style="display:block">Only you see this' + (anon ? ' — the projector stays anonymous' : '') + '</span></span><span class="btn sm ghost">' + (whoOpen ? 'Hide' : 'Show') + '</span></summary>' + body + '</details>';
+          return '<details class="panel who" id="who"' + (whoOpen ? ' open' : '') + '><summary><span><b>Who answered what</b><span class="small muted" style="display:block">Only you see this' + (anon ? ' — the projector stays anonymous' : '') + '. Tap a name to disqualify.</span></span><span class="btn sm ghost">' + (whoOpen ? 'Hide' : 'Show') + '</span></summary>' + body + '</details>';
         }
         function timer() {
           var G0 = g(), an = $('#abNext', el);
@@ -608,7 +687,7 @@
     if (Q.tb) return 'Tiebreak — no points; the class with more right answers wins the tie.';
     if (Q.kind === 'survey' || Q.mode === 'none') return 'Survey — no points.';
     var p = (+Q.points || 0) * (Q.double ? 2 : 1), d = Q.double ? ' · double points' : '';
-    if (Q.mode === 'percent') return p + ' points × share of the class correct' + d;
+    if (Q.mode === 'percent') return 'Up to ' + (p * 10) + ' points — every 10% of the class correct = ' + p + (p === 1 ? ' point' : ' points') + d;
     if (Q.mode === 'each') return p + ' points per correct student' + (Q.penalty ? ', −' + Q.penalty + ' per wrong' : '') + d;
     if (Q.mode === 'all') return p + ' points if ' + (Q.thr || 80) + '% of the class is correct' + d;
     return '';
@@ -641,7 +720,7 @@
           if (!G0) body = '<div class="lobby">' + A.fan('big float') + A.wm('he') + A.wm('en', 'font-size:clamp(26px,3.4vw,52px)') + '<p style="font-size:22px;opacity:.85;margin:0">' + (A.owner ? 'Start a game from the Play page and it shows up here.' : 'Waiting for the game to start…') + '</p>' + A.moshiach('m-screen') + '</div>';
           else body = phaseBody(G0);
           root.innerHTML = head + '<div class="sbody">' + body + '</div>' + controls(G0) + '<div class="toasts" id="toasts"></div>' + '<div class="astrip" id="astrip" hidden><i></i></div>' + (G0 && G0.paused && G0.status === 'live' ? '<div class="pausedtag">⏸ Paused</div>' : '') + (Snd.on && !Snd.ready() ? '<div class="soundhint" id="shint">Click anywhere to turn on sound</div>' : '');
-          bindControls(G0); stimer(); afterDraw(G0); fitLive();
+          bindControls(G0); stimer(); afterDraw(G0); fitLive(); if (G0 && G0.phase === 'end') setTimeout(fitEnd, 60);
         }
         function afterDraw(G0) {
           if (!G0) return;
@@ -689,7 +768,8 @@
             var tbBan = Q.tb ? '<div class="banner tbban">' + ((last.tbWin || []).length ? '⚖ ' + last.tbWin.map(function (id) { return A.bdi(cls(G0, id).name); }).join(' & ') + (last.tbWin.length > 1 ? ' win' : ' wins') + ' the tiebreak!' : 'Still tied!') + '</div>' : '';
             return qBlock(G0, Q, true) + tiles(G0, Q, last) + tbBan + '<div class="counts">' + ranked(G0).filter(inTb(Q)).map(function (c, i) {
               var p = last.per[c.id] || { pts: 0, bonus: 0, ok: 0, n: c.n }, pct = p.n ? Math.round(p.ok * 100 / p.n) : 0;
-              return '<div class="ccard" style="animation-delay:' + (0.3 + i * 0.06) + 's"><div class="spread"><bdi class="n">' + esc(c.name) + '</bdi><span class="plus" data-plus="1" data-from="0" data-to="' + (p.pts + p.bonus) + '">+0</span></div><div style="opacity:.85">' + pct + '% correct</div><div class="bar"><i data-w="' + pct + '" style="width:0"></i></div></div>';
+              if (p.dq) return '<div class="ccard dqc" style="animation-delay:' + (0.3 + i * 0.06) + 's"><div class="spread"><bdi class="n">' + esc(c.name) + '</bdi><span class="dqtag">⛔ Disqualified</span></div><div style="opacity:.7">No points this question</div></div>';
+              return '<div class="ccard" style="animation-delay:' + (0.3 + i * 0.06) + 's"><div class="spread"><bdi class="n">' + esc(c.name) + '</bdi><span class="plus" data-plus="1" data-from="0" data-to="' + (p.pts + p.bonus) + '">+0</span></div><div style="opacity:.85">' + pct + '% correct' + (p.pts ? ' · ' + p.pts + ' points' : '') + '</div><div class="bar"><i data-w="' + pct + '" style="width:0"></i></div></div>';
             }).join('') + '</div>' + ((last.bonuses || []).length ? '<div class="bonuses">' + last.bonuses.map(function (b, i) { return '<span style="animation-delay:' + (0.6 + i * 0.1) + 's"><b>+' + b.pts + '</b> ' + A.bdi(cls(G0, b.c).name) + ' · ' + A.bdi(b.why) + '</span>'; }).join('') + '</div>' : '');
           }
           var merged = A.merged(), roster = G0.roster || {}, perC = {}, n = 0;
@@ -702,19 +782,25 @@
         function liveParts(G0) {
           var Q = G0.questions[G0.q] || {}, merged = A.merged(), roster = G0.roster || {}, perC = {}, n = 0;
           G0.classes.forEach(function (c) { perC[c.id] = 0; });
-          Object.keys(merged).forEach(function (card) { var r = roster[card]; if (r && perC[r[1]] != null) { perC[r[1]]++; n++; } });
-          var total = Object.keys(roster).length, cl = G0.classes.filter(inTb(Q));
+          var outS = function (card) { return outStud(G0, card, G0.q); };
+          Object.keys(merged).forEach(function (card) { var r = roster[card]; if (r && perC[r[1]] != null && !outS(card)) { perC[r[1]]++; n++; } });
+          var total = Object.keys(roster).filter(function (k) { return !outS(k); }).length, cl = G0.classes.filter(inTb(Q));
           var head = '<div class="spread"><div class="livecount"><span class="bigcount" id="bigc">' + n + '</span><span style="font-size:clamp(18px,2vw,26px);opacity:.9">of ' + total + ' scanned</span>' + (G0.phase === 'closed' ? '<span class="closedtag">Round closed</span>' : '') + '</div>' +
             '<span style="opacity:.75;font-weight:700">' + A.markLine(Q) + '</span></div>';
-          var bar = function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div class="spread"><bdi class="cn">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + c.n + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div>'; };
+          var nIn = {}; Object.keys(roster).forEach(function (k) { if (!outS(k)) nIn[roster[k][1]] = (nIn[roster[k][1]] || 0) + 1; });
+          var bar = function (c) {
+            if (outClass(G0, c.id, G0.q)) return '<div class="spread"><bdi class="cn">' + esc(c.name) + '</bdi><span class="dqtag">⛔ Disqualified</span></div>';
+            var N = nIn[c.id] || 0, pct = N ? Math.round(perC[c.id] * 100 / N) : 0; return '<div class="spread"><bdi class="cn">' + esc(c.name) + '</bdi><b>' + perC[c.id] + '/' + N + '</b></div><div class="bar"><i style="width:' + pct + '%"></i></div>';
+          };
           var still = litPrev.key === G0.id + ':' + G0.q ? ' still' : '';
           if (!(G0.cfg && G0.cfg.showNames && !G0.cfg.anon)) return head + '<div class="counts">' + cl.map(function (c) { return '<div class="ccard' + still + '">' + bar(c) + '</div>'; }).join('') + '</div>';
           // names light up as cards are scanned (never what they answered); a big school shows only who is still missing
           var by = {}, inQ = {}, lit = {}, prev = litPrev.key === G0.id + ':' + G0.q ? litPrev.lit : null;
           cl.forEach(function (c) { by[c.id] = []; inQ[c.id] = 1; });
-          Object.keys(roster).forEach(function (card) { var r = roster[card]; if (inQ[r[1]]) by[r[1]].push([card, r[0] || ('#' + card)]); });
+          Object.keys(roster).forEach(function (card) { var r = roster[card]; if (inQ[r[1]] && !outS(card)) by[r[1]].push([card, r[0] || ('#' + card)]); });
           var big = total > 130, K = Math.max(4, Math.min(15, Math.floor(120 / Math.max(1, cl.length)))), nf = total <= 40 ? 22 : total <= 80 ? 19 : big ? 17 : 16;
           var html = head + '<div class="counts cnames" data-nf="' + nf + '" style="--nf:' + nf + 'px">' + cl.map(function (c) {
+            if (outClass(G0, c.id, G0.q)) return '<div class="ccard dqc' + still + '">' + bar(c) + '</div>';
             var list = by[c.id].sort(function (a, b) { return a[1].localeCompare(b[1], 'he'); }), miss = list.filter(function (x) { return !merged[x[0]]; });
             list.forEach(function (x) { if (merged[x[0]]) lit[x[0]] = 1; });
             var chips;
@@ -752,38 +838,67 @@
             (up && last ? '<div class="banner">Lechatchila Ariber! ' + A.bdi(cls(G0, up).name) + ' climbed ' + G0.last.upBy + (G0.last.upBy === 1 ? ' place' : ' places') + '</div>' : '') +
             '<div class="board">' + r.map(function (c, i) {
               var t = G0.totals[c.id] || 0;
-              return '<div class="brow' + (c.id === up && last ? ' up' : '') + '"' + (animate ? ' data-prev="' + prevOrder.indexOf(c.id) + '"' : '') + '><span class="rk">' + (i + 1) + '</span><div><bdi>' + esc(c.name) + '</bdi><div class="bar"><i data-w="' + Math.max(2, Math.round(Math.max(0, t) * 100 / max)) + '" style="width:' + (animate ? Math.max(2, Math.round(Math.max(0, prevT[c.id]) * 100 / max)) : Math.max(2, Math.round(Math.max(0, t) * 100 / max))) + '%"></i></div></div><span class="pts" data-from="' + (animate ? prevT[c.id] : t) + '" data-to="' + t + '">' + t + '</span></div>';
+              var dq = outClass(G0, c.id);
+              return '<div class="brow' + (c.id === up && last ? ' up' : '') + (dq ? ' dqrow' : '') + '"' + (animate ? ' data-prev="' + prevOrder.indexOf(c.id) + '"' : '') + '><span class="rk">' + (dq ? '⛔' : i + 1) + '</span><div><bdi>' + esc(c.name) + '</bdi>' + (dq ? ' <span class="dqtag">Disqualified</span>' : '') + '<div class="bar"><i data-w="' + Math.max(2, Math.round(Math.max(0, t) * 100 / max)) + '" style="width:' + (animate ? Math.max(2, Math.round(Math.max(0, prevT[c.id]) * 100 / max)) : Math.max(2, Math.round(Math.max(0, t) * 100 / max))) + '%"></i></div></div><span class="pts" data-from="' + (animate ? prevT[c.id] : t) + '" data-to="' + t + '">' + t + '</span></div>';
             }).join('') + '</div>';
         }
+        // each student's points over the whole game (students and classes disqualified for the game are left out)
+        function studTotals(G0) {
+          var pts = {}, R = A.G.results && A.G.results.q;
+          if (R) Object.keys(R).forEach(function (k) { var st = R[k].stud || {}; Object.keys(st).forEach(function (card) { pts[card] = (pts[card] || 0) + (+st[card] || 0); }); });
+          Object.keys(pts).forEach(function (card) { if (!G0.roster[card] || outStud(G0, card) || pts[card] <= 0) delete pts[card]; });
+          return pts;
+        }
+        // 1st, 2nd and 3rd place by points — students with the same points share a place
+        function places(cards, pts) {
+          var sc = cards.map(function (c) { return pts[c]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return b - a; }).slice(0, 3);
+          return sc.map(function (v, i) { return [i + 1, v, cards.filter(function (c) { return pts[c] === v; }).sort(function (a, b) { return a - b; })]; });
+        }
+        function placeRow(G0, pl, withClass, max) {
+          var shown = pl[2].slice(0, max), more = pl[2].length - shown.length;
+          return '<div class="trow"><i class="medal m' + (pl[0] - 1) + '">' + pl[0] + '</i><span class="tn">' + shown.map(function (k) { return '<span class="tw"><bdi>' + esc(G0.roster[k][0]) + '</bdi>' + (withClass ? ' <bdi class="tc">' + esc(cls(G0, G0.roster[k][1]).name) + '</bdi>' : '') + '</span>'; }).join('') + (more > 0 ? '<span class="tmore">+' + more + ' more</span>' : '') + '</span><b class="tp">' + pl[1] + '</b></div>';
+        }
         function finale(G0) {
-          var r = ranked(G0), pod = [r[1], r[0], r[2]], top = '';
-          if (G0.cfg && G0.cfg.showTop !== false && A.G.results && A.G.results.q) {
-            var pts = {};
-            Object.keys(A.G.results.q).forEach(function (k) { var st = A.G.results.q[k].stud || {}; Object.keys(st).forEach(function (card) { pts[card] = (pts[card] || 0) + st[card]; }); });
-            var best = Object.keys(pts).filter(function (c) { return pts[c] > 0 && G0.roster[c]; }).sort(function (a, b) { return pts[b] - pts[a]; }).slice(0, 5);
-            if (best.length) top = '<div class="topst"><h3>Top students</h3>' + best.map(function (c, i) { return '<div class="row"><span>' + (i + 1) + '. <bdi>' + esc(G0.roster[c][0]) + '</bdi> <span style="opacity:.7">· <bdi>' + esc(cls(G0, G0.roster[c][1]).name) + '</bdi></span></span><span>' + pts[c] + '</span></div>'; }).join('') + '</div>';
+          var all = ranked(G0), r = all.filter(function (c) { return !outClass(G0, c.id); }), dqd = all.filter(function (c) { return outClass(G0, c.id); });
+          var pod = [r[1], r[0], r[2]], tops = '';
+          if (G0.cfg && G0.cfg.showTop !== false) {
+            var pts = studTotals(G0), cards = Object.keys(pts);
+            if (cards.length) {
+              var perCls = r.map(function (c) { return [c, places(cards.filter(function (k) { return G0.roster[k][1] === c.id; }), pts)]; }).filter(function (x) { return x[1].length; });
+              tops = '<div class="tops"><div class="topall"><h3>🏅 Top 3 of the whole game</h3>' + places(cards, pts).map(function (pl) { return placeRow(G0, pl, true, 4); }).join('') + '</div>' +
+                (perCls.length > 1 ? '<div class="topcls"><h3>Top 3 in each class</h3><div class="tgrid">' + perCls.map(function (x) {
+                  return '<div class="tcard"><div class="tch"><span class="dot" style="background:' + esc(x[0].color) + '"></span><bdi>' + esc(x[0].name) + '</bdi></div>' + x[1].map(function (pl) { return placeRow(G0, pl, false, 2); }).join('') + '</div>';
+                }).join('') + '</div></div>' : '') + '</div>';
+            }
           }
-          return '<h1 style="color:#fff;text-align:center;font-size:clamp(44px,7vw,110px);margin:0" class="banner-t">Mazal Tov!</h1>' +
+          var rest = r.slice(3).map(function (c, i) { return '<div class="brow"><span class="rk">' + (i + 4) + '</span><bdi>' + esc(c.name) + '</bdi><span class="pts">' + (G0.totals[c.id] || 0) + '</span></div>'; })
+            .concat(dqd.map(function (c) { return '<div class="brow dqrow"><span class="rk">⛔</span><div><bdi>' + esc(c.name) + '</bdi> <span class="dqtag">Disqualified</span></div><span class="pts">' + (G0.totals[c.id] || 0) + '</span></div>'; }));
+          return '<div class="fin' + (tops ? ' two' : '') + '"><h1 style="color:#fff;text-align:center;font-size:clamp(44px,7vw,110px);margin:0" class="banner-t fh">Mazal Tov!</h1><div class="fcol">' +
             '<div class="podium">' + pod.map(function (c, i) {
               if (!c) return '<div></div>';
               var place = i === 1 ? 1 : i === 0 ? 2 : 3;
               var pz = (G0.prizes || [])[place - 1];
               return '<div class="pod p' + place + '"><div class="rk">' + place + '</div><bdi>' + esc(c.name) + '</bdi><div class="pts" data-from="0" data-to="' + (G0.totals[c.id] || 0) + '">0</div>' + (pz ? '<div class="prize">🏆 <bdi>' + esc(pz) + '</bdi></div>' : '') + '</div>';
             }).join('') + '</div>' +
-            (r.length > 3 ? '<div class="board">' + r.slice(3).map(function (c, i) { return '<div class="brow"><span class="rk">' + (i + 4) + '</span><bdi>' + esc(c.name) + '</bdi><span class="pts">' + (G0.totals[c.id] || 0) + '</span></div>'; }).join('') + '</div>' : '') + top;
+            (rest.length ? '<div class="board">' + rest.join('') + '</div>' : '') + '</div>' + (tops ? '<div class="fcol">' + tops + '</div>' : '') + '</div>';
+        }
+        // the final screen: shrink it until it fits without scrolling
+        function fitEnd() {
+          var f = root && root.querySelector('.fin'); if (!f) return;
+          var z = 1; f.style.zoom = 1;
+          while (root.scrollHeight > root.clientHeight + 2 && z > 0.45) { z -= 0.05; f.style.zoom = z; }
         }
         function controls(G0) {
           var snd = '<button class="btn sm ghost" data-snd>' + (Snd.on ? 'Sound on' : 'Sound off') + '</button>' + (window.Music && Music.has() ? '<button class="btn sm ghost" data-mus>' + (Music.cfg().on ? 'Music on' : 'Music off') + '</button>' : '');
           if (!A.owner || !G0 || G0.status !== 'live') return '<div class="sctl">' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#' + (A.owner ? 'home' : 'scan') + '">Exit</a></div>';
           var act = A.nextAction(G0);
           var alt = A.altAction(G0), au = auto(G0) && G0.phase !== 'lobby';
-          return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + (alt ? '<button class="btn sm ghost" data-alt>' + alt[0] + '</button>' : '') + (au ? '<button class="btn sm ' + (G0.paused ? 'gold' : 'ghost') + '" data-pause>' + (G0.paused ? '▶ Continue' : '⏸ Pause') + '</button>' : '') + '<button class="btn sm ghost" data-pick>Pick a student</button>' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
+          return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + (alt ? '<button class="btn sm ghost" data-alt>' + alt[0] + '</button>' : '') + (au ? '<button class="btn sm ' + (G0.paused ? 'gold' : 'ghost') + '" data-pause>' + (G0.paused ? '▶ Continue' : '⏸ Pause') + '</button>' : '') + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
         }
         function bindControls(G0) {
           var a = root.querySelector('[data-act]'); if (a) a.onclick = function () { A.run(a, A.nextAction(G0)[1]); };
           var pz = root.querySelector('[data-pause]'); if (pz) pz.onclick = function () { A.run(pz, g().paused ? H.resume : H.pause); };
           var al = root.querySelector('[data-alt]'); if (al) al.onclick = function () { var x = A.altAction(G0); if (x) A.run(al, x[1]); };
-          var pk = root.querySelector('[data-pick]'); if (pk) pk.onclick = function () { A.run(pk, function () { return H.pick(); }); };
           var mu = root.querySelector('[data-mus]'); if (mu) mu.onclick = function () { mu.textContent = Music.toggle() ? 'Music on' : 'Music off'; };
           var sn = root.querySelector('[data-snd]'); if (sn) sn.onclick = function () { Snd.set(!Snd.on); sn.textContent = Snd.on ? 'Sound on' : 'Sound off'; };
           var f = root.querySelector('[data-fs]'); if (f) f.onclick = function () { var d = document.documentElement; try { (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen()).catch(function () { }); } catch (e) { } };
@@ -909,7 +1024,6 @@
       var G0 = g(); if (!G0 || G0.status !== 'live') return;
       if (e.key === ' ' && auto(G0) && G0.phase !== 'lobby') { e.preventDefault(); A.run(null, G0.paused ? H.resume : H.pause); return; }   // automatic play: Space pauses / continues
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { var act = A.nextAction(G0); if (act) { e.preventDefault(); A.run(null, act[1]); } }
-      if (e.key === 'p' || e.key === 'P') A.run(null, function () { return H.pick(); });
     }
   })();
 
