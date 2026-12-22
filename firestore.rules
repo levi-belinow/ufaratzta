@@ -1,7 +1,8 @@
 rules_version = '2';
 // GishmaCard database rules — paste into Firebase console → Firestore Database → Rules → Publish.
 // Each school's principal (the Google account that created it) runs it, together with the people the
-// principal gives full access (by their Google email). Teachers' phones sign in anonymously and can only add scans.
+// principal gives full access (by their Google email). The site admin (the admin password) can open every school.
+// Teachers' phones sign in anonymously and can only add scans.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -12,17 +13,22 @@ service cloud.firestore {
              && request.auth.token.email is string && request.auth.token.email_verified == true;
     }
     function isOwner(sid) { return signedIn() && school(sid).owner == request.auth.uid; }
-    // the principal, or someone the principal gave full access
-    function isAdmin(sid) { return isOwner(sid) || (hasEmail() && myEmail() in school(sid).get('admins', [])); }
+    // the site admin: the account written once into siteadmin/config when the admin password was set up
+    function isSuper() {
+      return signedIn() && exists(/databases/$(database)/documents/siteadmin/config)
+             && get(/databases/$(database)/documents/siteadmin/config).data.uid == request.auth.uid;
+    }
+    // the principal, someone the principal gave full access, or the site admin
+    function isAdmin(sid) { return isOwner(sid) || (hasEmail() && myEmail() in school(sid).get('admins', [])) || isSuper(); }
 
     match /schools/{sid} {
       allow get: if signedIn();
-      allow list: if signedIn() && resource.data.owner == request.auth.uid;
+      allow list: if signedIn() && (resource.data.owner == request.auth.uid || isSuper());
       allow create: if signedIn()
                     && request.auth.token.firebase.sign_in_provider != 'anonymous'
                     && request.resource.data.owner == request.auth.uid;
       // only the principal changes the school itself (its name and who has full access)
-      allow update: if isOwner(sid) && request.resource.data.owner == resource.data.owner;
+      allow update: if (isOwner(sid) || isSuper()) && request.resource.data.owner == resource.data.owner;
       allow delete: if isOwner(sid);
 
       // answers from the teachers' scanners
@@ -44,9 +50,17 @@ service cloud.firestore {
 
     // lets someone with full access find their school when they sign in (one entry per email)
     match /adminOf/{email} {
-      allow get: if (hasEmail() && myEmail() == email) || (signedIn() && isOwner(resource.data.sid));
-      allow create, update: if signedIn() && request.resource.data.by == request.auth.uid && isOwner(request.resource.data.sid);
-      allow delete: if signedIn() && isOwner(resource.data.sid);
+      allow get: if (hasEmail() && myEmail() == email) || isSuper() || (signedIn() && isOwner(resource.data.sid));
+      allow create, update: if signedIn() && request.resource.data.by == request.auth.uid && (isOwner(request.resource.data.sid) || isSuper());
+      allow delete: if signedIn() && (isOwner(resource.data.sid) || isSuper());
+    }
+
+    // the site admin's account, written once when the admin password is set up; it can't be changed from the site
+    match /siteadmin/config {
+      allow get: if signedIn();
+      allow create: if signedIn() && request.auth.token.firebase.sign_in_provider == 'password'
+                    && request.auth.token.email == 'site-admin@ufaratzta.app'
+                    && request.resource.data.uid == request.auth.uid;
     }
   }
 }
