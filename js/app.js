@@ -544,7 +544,7 @@
   }
   function createSchoolForm(main) {
     return new Promise(function (resolve) {
-      shell(main, '<h1>Set up your school</h1><p>This makes your school’s own space. You’ll be its principal account: the only one that can run games.</p>' +
+      shell(main, '<h1>Set up your school</h1><p>This makes your school’s own space. You’ll be its principal account: the only one that can run games (you can give others full access later).</p><p class="small" style="opacity:.85;max-width:520px">GishmaCard’s site admin can open your school to help with problems and support.</p>' +
         '<label for="sname" style="color:#fff">School name</label><input id="sname" dir="auto" placeholder="Cheder Menachem" style="max-width:420px">' +
         '<div class="rowx" style="margin-top:14px"><button class="btn gold big" id="screate">Create my school</button><button class="btn ghost" id="sout" style="background:rgba(255,255,255,.15);color:#fff;box-shadow:none">Use another account</button></div><p class="small" id="smsg"></p>');
       $('#screate').onclick = async function () {
