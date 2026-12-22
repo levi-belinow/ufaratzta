@@ -321,7 +321,8 @@
       '<div class="rowx">' + (navigator.share ? '<button class="btn gold" id="ishare">Share…</button>' : '') + '<button class="btn" id="icopy">Copy link</button>' +
       '<a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a>' +
       '<a class="btn ghost" href="mailto:?subject=' + encodeURIComponent('GishmaCard — help scan the cards') + '&body=' + encodeURIComponent(msg) + '">Email</a></div>' +
-      '<p class="small muted" style="margin:0">Helpers in the room can also point their phone camera at the QR code.</p></div></div>', function (box) {
+      '<p class="small muted" style="margin:0">Helpers in the room can also point their phone camera at the QR code.</p></div></div>' +
+      (A.principal ? '<p class="small" style="margin:14px 0 0">Someone else running the game with you? <a href="#settings" data-close>Give them full access in Settings →</a></p>' : ''), function (box) {
       A.qr(link, $('#iqr', box));
       $('#icopy', box).onclick = function () { navigator.clipboard.writeText(link).then(function () { A.note('Link copied'); }, function () { $('#ilink', box).select(); A.note('Press and hold the link to copy it'); }); };
       if ($('#ishare', box)) $('#ishare', box).onclick = function () { navigator.share({ title: 'GishmaCard scanner', text: msg, url: link }).catch(function () { }); };

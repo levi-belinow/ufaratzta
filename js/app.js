@@ -480,6 +480,7 @@
       if (Cloud.isGoogle()) {
         if (linkSid) school = await Cloud.getSchool(linkSid);
         if (!school) school = await Cloud.mySchool();
+        if (!school) school = await Cloud.adminSchool();   // the principal gave this email full access
         if (!school && saved) school = await Cloud.getSchool(saved);
         if (!school) school = await createSchoolForm(main);
       } else {
@@ -495,7 +496,9 @@
       return null;
     }
     App.school = school; App.cloud = true;
-    App.owner = school.owner === Cloud.user.uid;
+    // the principal, or someone the principal gave full access (by their Google email)
+    App.principal = school.owner === Cloud.user.uid;
+    App.owner = App.principal || (Cloud.isGoogle() && Cloud.user.emailVerified !== false && !!Cloud.email() && (school.admins || []).indexOf(Cloud.email()) >= 0);
     App.uid = safeSeg(Cloud.user.uid);
     App.email = Cloud.user.email || '';
     lsSet('ufz-school', school.id);

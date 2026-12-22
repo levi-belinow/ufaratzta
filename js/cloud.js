@@ -52,6 +52,21 @@
     var s = await F.getDocs(q);
     return s.empty ? null : Object.assign({ id: s.docs[0].id }, s.docs[0].data());
   };
+  // someone the principal gave full access: find their school by their sign-in email
+  Cloud.email = function () { return String((Cloud.user && Cloud.user.email) || '').toLowerCase(); };
+  Cloud.adminSchool = async function () {
+    var em = Cloud.email(); if (!em) return null;
+    try { var F = Cloud.M.fs, s = await F.getDoc(F.doc(Cloud.fs, 'adminOf', em)); return s.exists() && s.data().sid ? await Cloud.getSchool(s.data().sid) : null; }
+    catch (e) { return null; }
+  };
+  // the principal only: the list of emails with full access, and the index that lets them find the school
+  Cloud.setAdmins = async function (sid, list, added, removed) {
+    var F = Cloud.M.fs;
+    // the index first: if the database doesn't allow it yet, nothing changes
+    await Promise.all(added.map(function (e) { return F.setDoc(F.doc(Cloud.fs, 'adminOf', e), { sid: sid, by: Cloud.user.uid, at: Date.now() }); }));
+    await F.setDoc(F.doc(Cloud.fs, 'schools', sid), { admins: list, ownerEmail: Cloud.email() }, { merge: true });
+    await Promise.all(removed.map(function (e) { return F.deleteDoc(F.doc(Cloud.fs, 'adminOf', e)).catch(function () { }); }));
+  };
   Cloud.createSchool = async function (name) {
     var F = Cloud.M.fs, id = Store.uid();
     var data = { owner: Cloud.user.uid, name: name, created: Date.now() };

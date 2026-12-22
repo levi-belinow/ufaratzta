@@ -256,6 +256,51 @@
     };
   })();
 
+  /* ================= FULL ACCESS: other people who can run the game ================= */
+  function drawAdmins(box) {
+    var sc = A.school || {}, list = (sc.admins || []).slice(), me = String(A.email || '').toLowerCase(), pr = !!A.principal, link = location.origin + location.pathname;
+    box.innerHTML = '<div class="eyebrow">Running the game</div><h3>👑 People with full access</h3>' +
+      '<p class="small muted">Someone you add here can do everything you can — run games, write quizzes, classes and cards, settings and music. They sign in at the main site with Google, using the email you add. Teachers who only scan don’t need this: send them the scanner link.</p>' +
+      '<div class="list admlist">' +
+        '<div class="item"><span class="grow"><b>' + esc(pr ? me : (sc.ownerEmail || 'The principal')) + '</b>' + (pr ? ' <span class="small muted">(you)</span>' : '') + '</span><span class="pill">Principal</span></div>' +
+        list.map(function (e) { return '<div class="item"><span class="grow"><b>' + esc(e) + '</b>' + (e === me ? ' <span class="small muted">(you)</span>' : '') + '</span><span class="pill">Full access</span>' + (pr ? '<button class="btn sm ghost red" data-rmadm="' + esc(e) + '">Remove</button>' : '') + '</div>'; }).join('') +
+      '</div>' +
+      (pr ? '<div class="admadd"><input id="admEmail" type="email" inputmode="email" autocomplete="off" placeholder="their Google email, e.g. name@gmail.com"><button class="btn" id="admAdd">Give full access</button></div><p class="small muted" id="admMsg" style="margin:6px 0 0"></p>'
+        : '<p class="small muted" style="margin:8px 0 0">Only the principal can add or remove people.</p>');
+    if (!pr) return;
+    function save(next, added, removed) {
+      return Cloud.setAdmins(sc.id, next, added, removed).then(function () { sc.admins = next; drawAdmins(box); }, function (e) {
+        console.error(e); $('#admMsg', box).textContent = e && e.code === 'permission-denied' ? 'Your database needs its rules updated before people can be added (Firebase → Firestore → Rules).' : 'That didn’t save — check the connection and try again.';
+        throw e;
+      });
+    }
+    $('#admAdd', box).onclick = function () {
+      var inp = $('#admEmail', box), e = inp.value.trim().toLowerCase(), msg = $('#admMsg', box);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { msg.textContent = 'Type their full email address.'; inp.focus(); return; }
+      if (e === me) { msg.textContent = 'That’s you — you already have full access.'; return; }
+      if (list.indexOf(e) >= 0) { msg.textContent = e + ' already has full access.'; return; }
+      A.run(this, function () { return save(list.concat([e]), [e], []); }).then(function () { shareAccess(e, link); });
+    };
+    $('#admEmail', box).onkeydown = function (ev) { if (ev.key === 'Enter') $('#admAdd', box).click(); };
+    $$('[data-rmadm]', box).forEach(function (b) { b.onclick = function () {
+      var e = b.dataset.rmadm;
+      A.confirm('Take away full access from ' + e + '? They won’t be able to run games or change anything.', 'Remove', function () { A.run(b, function () { return save(list.filter(function (x) { return x !== e; }), [], [e]); }).then(function () { A.note(e + ' removed'); }); });
+    }; });
+  }
+  // after adding someone: the message to send them
+  function shareAccess(e, link) {
+    var s = A.settings(), msg = 'You now have full access to run GishmaCard' + (s.school ? ' for ' + s.school : '') + '. Open ' + link + ' and press “Sign in with Google” with ' + e + '.';
+    A.modal('<div class="spread"><h2 style="margin:0">✅ Full access given</h2><button class="x" data-close aria-label="Close">✕</button></div>' +
+      '<p>Send them the main link. They press <b>Sign in with Google</b> and use <b>' + esc(e) + '</b> — then they can run everything, just like you.</p>' +
+      '<input readonly id="alink" value="' + esc(link) + '">' +
+      '<div class="rowx" style="margin-top:10px">' + (navigator.share ? '<button class="btn gold" id="ashare">Share…</button>' : '') + '<button class="btn" id="acopy">Copy message</button>' +
+      '<a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a>' +
+      '<a class="btn ghost" href="mailto:' + encodeURIComponent(e) + '?subject=' + encodeURIComponent('GishmaCard — full access') + '&body=' + encodeURIComponent(msg) + '">Email</a></div>', function (b2) {
+      $('#acopy', b2).onclick = function () { navigator.clipboard.writeText(msg).then(function () { A.note('Message copied'); }, function () { $('#alink', b2).select(); }); };
+      if ($('#ashare', b2)) $('#ashare', b2).onclick = function () { navigator.share({ title: 'GishmaCard', text: msg }).catch(function () { }); };
+    });
+  }
+
   /* ================= QUIZZES ================= */
   var MODES = [['percent', 'Class % correct × points'], ['each', 'Points per correct student'], ['all', 'All-or-nothing (class reaches X% correct)'], ['none', 'No points']];
   A.MODES = MODES;
@@ -525,7 +570,8 @@
           '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned</label>' +
           '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.anon2 === true ? ' checked' : '') + '> Keep the projector anonymous — don’t show which students were scanned (you still see every answer on the Play page)</label>' +
           '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_top" style="width:auto;min-height:0"' + (s.showTop ? ' checked' : '') + '> Show the top 5 students at the end of a game</label></div>' +
-          (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>Principal account</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' : '') +
+          (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>' + (A.principal ? 'Principal account' : 'Your account') + '</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>' + (A.principal ? '' : ' — full access, given by the principal') + '.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' +
+            '<div class="panel" id="admins"></div>' : '') +
           '</div></div>';
         function drawBeh() {
           var b = $('#beh', el); b.innerHTML = '';
@@ -572,6 +618,7 @@
         $('#musicBtn', el).onclick = function () { A.musicDialog(); };
         A.bindMusicStyles(el);
         if ($('#signout', el)) $('#signout', el).onclick = function () { A.confirm('Sign out on this device?', 'Sign out', A.signOut); };
+        if ($('#admins', el)) drawAdmins($('#admins', el));
       },
       leave: function () { offAll(subs); clearTimeout(t); if (dirty) { dirty = false; A.save('config/settings', A.clone(s)); } }
     };
