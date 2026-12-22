@@ -972,3 +972,15 @@ html.lonly .opt.win .lt{text-shadow:0 0 22px color-mix(in srgb,var(--oc) 70%,tra
 .streambox iframe{display:block;border:0;border-radius:10px;max-width:100%}
 body:has(.streambox:not([hidden])) #mplayer{display:none}
 @media(max-width:760px){.streambox{bottom:calc(84px + env(safe-area-inset-bottom));left:10px}}
+/* site admin */
+.linkbtn{background:none;border:0;padding:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer;opacity:.9}
+.welcome .linkbtn#gadmin{margin-top:10px;font-size:13px;opacity:.75}
+.aform{display:grid;gap:4px;max-width:420px}
+.aform label{color:#fff;margin-top:6px}
+.alist{display:grid;gap:8px;max-width:640px;margin-top:6px;max-height:52vh;overflow:auto;padding-right:4px}
+.aschool{display:grid;gap:2px;text-align:start;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:14px;padding:10px 14px;cursor:pointer;font:inherit}
+.aschool:hover{background:rgba(255,255,255,.2)}
+.aschool span{font-size:13px;opacity:.8}
+.adminbar{position:sticky;top:0;z-index:70;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;padding:6px 12px;background:#111827;color:#fff;font-size:13px}
+.adminbar button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:999px;padding:4px 12px;font:inherit;font-weight:700;cursor:pointer}
+body[data-view="screen"] .adminbar{display:none}
