@@ -911,3 +911,38 @@ html.lonly .opt.win .lt{text-shadow:0 0 22px color-mix(in srgb,var(--oc) 70%,tra
 .mrotrow select{flex:1;min-width:0;width:auto}
 .mrn{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--b1,#4338CA);color:#fff;font-weight:800;font-size:14px;flex:none}
 .mrx{min-height:36px;padding:0 12px}
+/* disqualified */
+.whogrid .w{border:0;font-family:inherit;color:inherit;cursor:pointer}
+.whogrid .w:hover{filter:brightness(.96)}
+.whogrid .w.dq{background:color-mix(in srgb,var(--bad) 10%,var(--surface));text-decoration:line-through;opacity:.75}
+.dqtag{display:inline-block;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--bad,#e11d48) 16%,transparent);color:var(--bad,#e11d48);font-size:12.5px;font-weight:800;text-decoration:none;white-space:nowrap}
+.screen .dqtag{background:rgba(255,90,110,.18);color:#ff9fb0;font-size:clamp(13px,1.1vw,18px)}
+.ccard.dqc{opacity:.7}
+.brow.dqrow{opacity:.6}
+.brow.dqrow .rk{font-size:.8em}
+.dqbox{margin-top:16px;padding:12px 14px;border-radius:14px;border:1.5px dashed color-mix(in srgb,var(--bad,#e11d48) 45%,transparent);background:color-mix(in srgb,var(--bad,#e11d48) 5%,transparent)}
+.dqbox p{margin:4px 0 10px}
+.btn.ghost.red{color:var(--bad,#e11d48)}
+/* final screen: top 3 of the game, and top 3 in each class */
+.fin{display:flex;flex-direction:column;gap:18px}
+.tops{display:grid;gap:16px;max-width:1500px;width:100%;margin:6px auto 0}
+.topall,.topcls{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:14px 18px}
+.tops h3{color:var(--acc);text-align:center;margin:0 0 8px;font-size:clamp(20px,2.2vw,32px)}
+.topall{max-width:900px;width:100%;margin:0 auto}
+.topall .trow{font-size:clamp(18px,2vw,30px);padding:8px 14px}
+.trow{display:flex;align-items:center;gap:12px;padding:6px 10px;border-radius:12px;font-weight:700;color:#fff}
+.trow + .trow{border-top:1px solid rgba(255,255,255,.08)}
+.trow .tn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .tc{opacity:.7;font-weight:600;font-size:.8em}
+.trow .tp{color:var(--acc);font-variant-numeric:tabular-nums}
+.topall .medal{width:clamp(30px,2.6vw,42px);height:clamp(30px,2.6vw,42px);font-size:clamp(14px,1.3vw,20px)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.tcard{background:rgba(0,0,0,.18);border-radius:16px;padding:10px 12px}
+.tch{display:flex;align-items:center;gap:8px;font-weight:800;color:#fff;font-size:clamp(16px,1.5vw,22px);margin-bottom:4px}
+.tcard .trow{font-size:clamp(14px,1.3vw,19px);padding:4px 6px}
+.tcard .medal{width:26px;height:26px;font-size:13px}
+.fcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media(min-width:1100px){.fin.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px 34px;align-items:start}.fin.two .fh{grid-column:1/-1}.fin.two .podium{margin-top:10px}.fin.two .tops{margin-top:0}}
+.trow .tn{display:flex;flex-wrap:wrap;gap:2px 14px;text-align:left}
+.trow .tw{white-space:nowrap}
+.trow .tmore{opacity:.7;font-weight:600;font-size:.85em}
