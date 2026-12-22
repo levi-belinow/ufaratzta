@@ -946,3 +946,9 @@ html.lonly .opt.win .lt{text-shadow:0 0 22px color-mix(in srgb,var(--oc) 70%,tra
 .trow .tn{display:flex;flex-wrap:wrap;gap:2px 14px;text-align:left}
 .trow .tw{white-space:nowrap}
 .trow .tmore{opacity:.7;font-weight:600;font-size:.85em}
+/* settings: people with full access */
+.admlist{margin:12px 0}
+.admlist .item{gap:10px;flex-wrap:wrap}
+.admlist .item b{word-break:break-all}
+.admadd{display:flex;gap:10px;flex-wrap:wrap}
+.admadd input{flex:1;min-width:220px}
