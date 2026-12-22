@@ -6,7 +6,7 @@
   var COLORS = ['#2b57d9', '#e5395a', '#f0a00a', '#0d9e9b', '#7a3fd1', '#ff7a1a', '#c2185b', '#1c8fd6', '#8d5a2b', '#5b6b00'];
   var DEFAULTS = {
     title: 'GishmaCard', school: '', palette: 'royal', fontHe: 'Frank Ruhl Libre', fontEn: 'Nunito', showTop: true,
-    defPoints: 1, defMode: 'percent',
+    defPoints: 10, defMode: 'percent',
     streakN: 3, streakPts: 5, achdusPts: 20, allAnsweredPts: 5, roundWinPts: 10,
     lockFirst: false, showNames: true,
     behaviors: [

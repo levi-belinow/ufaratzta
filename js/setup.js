@@ -257,7 +257,7 @@
   })();
 
   /* ================= QUIZZES ================= */
-  var MODES = [['percent', 'Class % correct — every 10% earns the points'], ['each', 'Points per correct student'], ['all', 'All-or-nothing (class reaches X% correct)'], ['none', 'No points']];
+  var MODES = [['percent', 'Class % correct × points'], ['each', 'Points per correct student'], ['all', 'All-or-nothing (class reaches X% correct)'], ['none', 'No points']];
   A.MODES = MODES;
   function newQuestion(lang) {
     var s = A.settings();
@@ -302,7 +302,7 @@
           var ql = $('#qlist', el);
           A.S.quizzes.forEach(function (z) {
             var r = document.createElement('div'); r.className = 'item qrow';
-            var n = (z.questions || []).length, tot = (z.questions || []).reduce(function (s, q) { return s + (q.mode === 'none' || q.kind === 'survey' ? 0 : (+q.points || 0) * (q.double ? 2 : 1) * (q.mode === 'percent' ? 10 : 1)); }, 0);
+            var n = (z.questions || []).length, tot = (z.questions || []).reduce(function (s, q) { return s + (q.mode === 'none' || q.kind === 'survey' ? 0 : (+q.points || 0) * (q.double ? 2 : 1)); }, 0);
             r.innerHTML = '<span class="Llang' + (z.lang === 'en' ? '' : ' he') + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points · ' + ((z.tiebreak || []).length ? '⚖ ' + z.tiebreak.length + ' tiebreak' : '<span style="color:#B45309">no tiebreak questions</span>') + '</div></div>' +
               '<button class="btn sm" data-e>Edit</button><button class="btn sm ghost" data-d>Copy</button><button class="x" data-x aria-label="Delete quiz">✕</button>';
             r.querySelector('[data-e]').onclick = function () { openEditor(z); };
@@ -395,7 +395,7 @@
             (q.kind === 'survey' ? '<p class="small muted" style="margin:8px 0 0">Survey — no right answer, no points.</p>' :
               '<div class="qopts">' +
               '<div><label>Marking</label><select data-mode>' + MODES.map(function (m) { return '<option value="' + m[0] + '"' + (q.mode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div>' +
-              '<div' + (noPts ? ' hidden' : '') + '><label>' + (q.mode === 'percent' ? 'Points per 10%' : 'Points') + '</label><input data-pts type="number" min="0" value="' + (+q.points || 0) + '"></div>' +
+              '<div' + (noPts ? ' hidden' : '') + '><label>Points</label><input data-pts type="number" min="0" value="' + (+q.points || 0) + '"></div>' +
               '<div' + (q.mode === 'all' ? '' : ' hidden') + '><label>Class needs % correct</label><input data-thr type="number" min="1" max="100" value="' + (+q.thr || 80) + '"></div>' +
               '<div' + (q.mode === 'each' ? '' : ' hidden') + '><label>Minus per wrong answer</label><input data-pen type="number" min="0" value="' + (+q.penalty || 0) + '"></div>' +
               '<div' + (noPts ? ' hidden' : '') + '><label>Double points</label><button class="btn sm ' + (q.double ? 'gold' : 'ghost') + '" data-dbl aria-pressed="' + !!q.double + '">' + (q.double ? '×2 on' : '×2 off') + '</button></div>' +
@@ -446,7 +446,7 @@
         }
         function explain(q) {
           var p = (+q.points || 0) * (q.double ? 2 : 1), x = q.double ? ' (doubled)' : '';
-          if (q.mode === 'percent') return 'Every 10% of the class that answers correctly earns <b>' + p + '</b> point' + (p === 1 ? '' : 's') + x + ' — up to <b>' + p * 10 + '</b> when the whole class is right. 75% correct → <b>' + 7 * p + '</b>, 95% → <b>' + 9 * p + '</b> (only whole 10% steps count). Fair for big and small classes.';
+          if (q.mode === 'percent') { var f = function (v) { return Math.round(v * 10) / 10; }; return 'The class gets its share of the <b>' + p + '</b> points' + x + ': 25% correct → <b>' + f(p * 0.25) + '</b>, 80% → <b>' + f(p * 0.8) + '</b>, everyone → <b>' + p + '</b>. Fair for big and small classes.'; }
           if (q.mode === 'each') return 'Every correct student earns <b>' + p + '</b> points' + x + ' for their class' + (q.penalty ? ', and each wrong answer takes off ' + q.penalty : '') + '.';
           if (q.mode === 'all') return 'A class gets <b>' + p + '</b> points' + x + ' only if at least ' + (q.thr || 80) + '% of it answers correctly.';
           return 'No points for this question.';
@@ -519,7 +519,7 @@
           A.musicPanel() +
           '<div class="panel"><div class="eyebrow">School</div><h3>Name</h3><label for="s_school">School name (printed on the cards)</label><input id="s_school" data-t="school" dir="auto" value="' + esc(s.school) + '"></div>' +
           '<div class="panel"><div class="eyebrow">Points</div><h3>Behaviour buttons</h3><p class="small muted">Quick buttons for giving or taking points during the game.</p><div class="list" id="beh"></div><button class="btn sm ghost" id="addBeh" style="margin-top:10px">Add a button</button></div>' +
-          '<div class="panel"><div class="eyebrow">Questions</div><h3>New questions start with</h3><div class="f2">' + num('defPoints', 'Points', 'With “Class % correct”, every 10% of the class correct earns this many — 1 means up to 10.') +
+          '<div class="panel"><div class="eyebrow">Questions</div><h3>New questions start with</h3><div class="f2">' + num('defPoints', 'Points', 'With “Class % correct”, the class gets its share: 10 points and 25% correct → 2.5.') +
           '<div><label for="s_mode">Marking</label><select id="s_mode">' + A.MODES.map(function (m) { return '<option value="' + m[0] + '"' + (s.defMode === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></div></div></div>' +
           '<div class="panel"><div class="eyebrow">Game</div><h3>Scanning & screen</h3>' +
           '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned</label>' +

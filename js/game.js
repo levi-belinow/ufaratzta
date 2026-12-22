@@ -8,9 +8,11 @@
   function outClass(g, cid, qi) { var d = (g && g.dq) || {}; return !!((d.g && d.g['c' + cid]) || (qi != null && d.q && d.q[qi] && d.q[qi]['c' + cid])); }
   function outStud(g, card, qi) { var d = (g && g.dq) || {}, r = ((g && g.roster) || {})[card]; return !!((d.g && d.g['s' + card]) || (qi != null && d.q && d.q[qi] && d.q[qi]['s' + card]) || (r && outClass(g, r[1], qi))); }
   A.outClass = outClass; A.outStud = outStud;
-  // class % scoring: every 10% of the class that answers correctly earns the question's points (1 point → up to 10, 2 → up to 20 …); only whole 10% steps count
-  function pctPts(ok, n, P) { return n ? Math.floor(ok * 10 / n + 1e-9) * P : 0; }
-  A.pctPts = pctPts;
+  // class % scoring: the class gets its share of the question's points — a 10-point question: 25% correct → 2.5, 100% → 10 (one decimal)
+  function r1(x) { return Math.round((+x || 0) * 10) / 10; }
+  function pctPts(ok, n, P) { return n ? r1(P * ok / n) : 0; }
+  function fixT(T) { Object.keys(T).forEach(function (k) { T[k] = r1(T[k]); }); return T; }
+  A.pctPts = pctPts; A.r1 = r1;
   function ranked(g, totals, tbw) {
     var T = totals || g.totals || {}, W = tbw || g.tbw || {};
     // a class disqualified for the whole game drops to the bottom
@@ -101,7 +103,7 @@
     if (G0.phase === 'open') { await H.finish(); await new Promise(function (r) { setTimeout(r, 1800); }); }
     var game = g(), merged = A.merged(), res = score(game, qi, merged, A.G.results);
     var totals = A.clone(game.totals || {}), log = (game.log || []).slice(), now = Date.now();
-    game.classes.forEach(function (c) { var p = res.per[c.id]; totals[c.id] = (totals[c.id] || 0) + p.pts + p.bonus; });
+    game.classes.forEach(function (c) { var p = res.per[c.id]; totals[c.id] = (totals[c.id] || 0) + p.pts + p.bonus; }); fixT(totals);
     res.bonuses.forEach(function (b) { log.push({ id: A.newId(), t: now, c: b.c, pts: b.pts, why: b.why, kind: 'bonus', q: qi, src: b.src || 'auto' }); });
     var tbw = A.clone(game.tbw || {}); (res.tbWin || []).forEach(function (id) { tbw[id] = (tbw[id] || 0) + 1; });
     var before = ranked(game).map(function (c) { return c.id; }), after = ranked(game, totals, tbw).map(function (c) { return c.id; }), up = null, upBy = 0;
@@ -123,13 +125,13 @@
   H.end = function () { return upd({ phase: 'end', status: 'ended', ended: Date.now(), timerEnd: null, autoAt: null }); };
   H.points = function (cid, pts, why) {
     var game = g(), totals = A.clone(game.totals || {}), log = (game.log || []).slice();
-    totals[cid] = (totals[cid] || 0) + pts;
+    totals[cid] = r1((totals[cid] || 0) + pts);
     log.push({ id: A.newId(), t: Date.now(), c: cid, pts: pts, why: why, kind: 'behavior' });
     return upd({ totals: totals, log: log });
   };
   H.undo = function (id) {
     var game = g(), e = (game.log || []).find(function (x) { return x.id === id; }); if (!e) return;
-    var totals = A.clone(game.totals || {}); totals[e.c] = (totals[e.c] || 0) - e.pts;
+    var totals = A.clone(game.totals || {}); totals[e.c] = r1((totals[e.c] || 0) - e.pts);
     return upd({ totals: totals, log: game.log.filter(function (x) { return x.id !== id; }) });
   };
   // disqualify a student ('s' + card) or a class ('c' + id) for this question (scope 'q') or the whole game ('g'); on = false brings them back
@@ -158,7 +160,7 @@
     var stud = {}; Object.keys(rq.resp).forEach(function (c) { stud[c] = outStud(game, c, qi) ? 0 : ((rq.stud || {})[c] || (res.stud[c] || 0)); });
     var rq2 = {}; rq2[qi] = { resp: rq.resp, per: res.per, stud: stud, counts: res.counts };
     await A.save('results/' + gid(), { q: rq2 }, 'update');
-    var p = { totals: totals, log: log };
+    var p = { totals: fixT(totals), log: log };
     if (game.last && game.last.q === qi) p.last = Object.assign({}, game.last, { per: res.per, counts: res.counts, bonuses: shown });
     await upd(p);
   };
@@ -167,7 +169,7 @@
     var game = g(), totals = A.clone(game.totals || {}), bc = Object.assign({}, game.bonusCleared || {});
     (game.log || []).forEach(function (e) { totals[e.c] = (totals[e.c] || 0) - e.pts; });
     Object.keys(game.scored || {}).forEach(function (k) { bc[k] = true; });
-    var p = { totals: totals, log: [], bonusCleared: bc };
+    var p = { totals: fixT(totals), log: [], bonusCleared: bc };
     if (game.last && game.last.per) { var per = A.clone(game.last.per); Object.keys(per).forEach(function (k) { per[k].bonus = 0; }); p.last = Object.assign({}, game.last, { per: per, bonuses: [] }); }
     return upd(p);
   };
@@ -209,7 +211,7 @@
         else if (Q.mode === 'percent') pc.pts = pctPts(pc.ok, pc.n, P);
         else if (Q.mode === 'all') pc.pts = pc.n && pc.ok * 100 / pc.n >= (+Q.thr || 80) ? P : 0;
       });
-      Object.keys(resp).forEach(function (card) { if (out(card)) { stud[card] = 0; return; } var ok = right.indexOf(resp[card]) >= 0; stud[card] = ok ? (Q.mode === 'percent' ? P * 10 : P) : (Q.mode === 'each' ? -(+Q.penalty || 0) : 0); });
+      Object.keys(resp).forEach(function (card) { if (out(card)) { stud[card] = 0; return; } var ok = right.indexOf(resp[card]) >= 0; stud[card] = ok ? P : (Q.mode === 'each' ? -(+Q.penalty || 0) : 0); });
       var add = function (cid, pts, why, src) { if (pts && !per[cid].dq) { per[cid].bonus += pts; bonuses.push({ c: cid, pts: pts, why: why, src: src || 'auto' }); } };
       game.classes.forEach(function (c) {
         var pc = per[c.id]; if (!pc.n || pc.dq) return;
@@ -687,7 +689,7 @@
     if (Q.tb) return 'Tiebreak — no points; the class with more right answers wins the tie.';
     if (Q.kind === 'survey' || Q.mode === 'none') return 'Survey — no points.';
     var p = (+Q.points || 0) * (Q.double ? 2 : 1), d = Q.double ? ' · double points' : '';
-    if (Q.mode === 'percent') return 'Up to ' + (p * 10) + ' points — every 10% of the class correct = ' + p + (p === 1 ? ' point' : ' points') + d;
+    if (Q.mode === 'percent') return p + ' points — the class gets its share: ' + r1(p / 4) + ' if 25% are right, all ' + p + ' if everyone is' + d;
     if (Q.mode === 'each') return p + ' points per correct student' + (Q.penalty ? ', −' + Q.penalty + ' per wrong' : '') + d;
     if (Q.mode === 'all') return p + ' points if ' + (Q.thr || 80) + '% of the class is correct' + d;
     return '';
@@ -702,7 +704,8 @@
       $$('[data-to]', scope).forEach(function (n) {
         var from = +n.dataset.from || 0, to = +n.dataset.to || 0, t0 = performance.now(), dur = 1200;
         if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { n.textContent = (n.dataset.plus && to > 0 ? '+' : '') + to; return; }
-        (function f(t) { var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3), v = Math.round(from + (to - from) * e); n.textContent = (n.dataset.plus && v > 0 ? '+' : '') + v; if (k < 1) requestAnimationFrame(f); })(t0);
+        var dec = (from % 1 || to % 1) ? 10 : 1;
+        (function f(t) { var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3), v = Math.round((from + (to - from) * e) * dec) / dec; n.textContent = (n.dataset.plus && v > 0 ? '+' : '') + v; if (k < 1) requestAnimationFrame(f); })(t0);
       });
     }
     A.views.screen = {
