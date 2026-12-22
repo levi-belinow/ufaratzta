@@ -411,6 +411,8 @@
   /* ---------- website mode (Firebase): sign-in and school ---------- */
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { } }
   function bootError(main, msg) {
     main.innerHTML = '<div class="empty"><h3>' + esc(msg) + '</h3><button class="btn" id="reload">Try again</button></div>';
     $('#reload').onclick = function () { location.reload(); };
@@ -425,7 +427,7 @@
         '<div class="bh" dir="rtl" lang="he">' + App.bruchim() + '</div><div class="bh-en">Welcome to ' + App.wm('en', 'font-size:1.15em;vertical-align:-.12em') + '</div>' +
         '<p class="lead">A quiz game for the whole school. Every student holds up a card, teachers scan the room with a phone, and the classes compete on the big screen.</p>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') +
         '<div class="rowx"><button class="btn gold big" id="gsign">Start — sign in with Google</button></div>' +
-        '<p class="small" style="margin-top:12px;opacity:.88">For the person running the game. Teachers who only scan don’t need an account — they open the link you send them.</p><p class="small" id="gmsg" style="opacity:.9"></p></div>' +
+        '<p class="small" style="margin-top:12px;opacity:.88">For the person running the game. Teachers who only scan don’t need an account — they open the link you send them.</p><p class="small" id="gmsg" style="opacity:.9"></p><button type="button" class="linkbtn" id="gadmin">🛡️ Site admin</button></div>' +
         '<div aria-hidden="true" style="display:grid;place-items:center">' + App.fan('big float') + '</div>' + App.moshiach('m-hero') + '</section>' +
         '<div class="howsteps">' + [
           ['🃏', 'Print the cards', 'Each student gets a card with their name. Each side is a different answer: א ב ג ד.'],
@@ -433,6 +435,7 @@
           ['📱', 'Scan the room', 'A teacher sweeps the room with a phone. Every card is read in a second.'],
           ['🏆', 'Classes win points', 'Points go to each class on the big screen. Achdus counts!']
         ].map(function (x, i) { return '<div class="hstep"><span class="hn">' + (i + 1) + '</span><span class="he">' + x[0] + '</span><b>' + x[1] + '</b><span class="small muted">' + x[2] + '</span></div>'; }).join('') + '</div>';
+      $('#gadmin').onclick = function () { adminForm(main).then(resolve); };
       $('#gsign').onclick = async function () {
         var b = this; b.disabled = true; $('#gmsg').textContent = '';
         try { var u = await Cloud.signInGoogle(); if (u) resolve(); }
@@ -454,6 +457,91 @@
     function go() { if (!d.parentNode) return; d.classList.add('out'); setTimeout(function () { d.remove(); root.classList.remove('splashing'); }, 600); }
     d.onclick = go; setTimeout(go, 2600);
   })();
+  /* ---------- the site admin: their email + the admin password opens any school ---------- */
+  var DARK = 'background:rgba(255,255,255,.15);color:#fff;box-shadow:none';
+  function adminErr(e) {
+    var c = e && e.code;
+    if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-login-credentials') return 'That admin password isn’t right.';
+    if (c === 'auth/operation-not-allowed') return 'Password sign-in isn’t turned on in Firebase yet.';
+    if (c === 'auth/too-many-requests') return 'Too many tries — wait a few minutes and try again.';
+    if (c === 'auth/email-already-in-use') return 'The admin password is already set up — use it to sign in.';
+    if (c === 'auth/weak-password') return 'Choose a longer password (at least 8 characters).';
+    if (c === 'permission-denied') return 'The database rules don’t allow the site admin yet.';
+    return 'That didn’t work (' + (c || 'error') + '). Check the internet and try again.';
+  }
+  async function openByEmail(em) {
+    var sc = await Cloud.schoolByEmail(em);
+    if (!sc) throw { code: 'none', message: 'No school uses ' + em + ' — check the spelling, or pick it from the list.' };
+    ssSet('gc-admin-sid', sc.id); return sc;
+  }
+  function adminForm(main) {
+    return new Promise(function (resolve) {
+      function signIn() {
+        shell(main, '<h1>🛡️ Site admin</h1><p style="max-width:520px">Open any school: type the email of its principal (or of someone with full access) and your admin password.</p>' +
+          '<div class="aform"><label for="aem">Their email</label><input id="aem" type="email" autocomplete="off" placeholder="principal@gmail.com">' +
+          '<label for="apw">Admin password</label><input id="apw" type="password" autocomplete="current-password"></div>' +
+          '<div class="rowx" style="margin-top:14px"><button class="btn gold big" id="ago">Open their school</button><button class="btn ghost" id="aback" style="' + DARK + '">Back</button></div>' +
+          '<p class="small" id="amsg" style="opacity:.95;min-height:1.2em"></p><p class="small" style="opacity:.8;margin:0">First time here? <button type="button" class="linkbtn" id="asetup">Set up the admin password</button></p>');
+        $('#aback').onclick = function () { location.reload(); };
+        $('#asetup').onclick = setup;
+        $('#apw').onkeydown = $('#aem').onkeydown = function (e) { if (e.key === 'Enter') $('#ago').click(); };
+        $('#ago').onclick = async function () {
+          var b = this, em = $('#aem').value.trim(), pw = $('#apw').value, msg = $('#amsg');
+          if (!pw && !Cloud.isSiteAdmin()) { msg.textContent = 'Type the admin password.'; $('#apw').focus(); return; }
+          b.disabled = true; msg.textContent = 'Opening…';
+          try {
+            if (!Cloud.isSiteAdmin()) await Cloud.adminSignIn(pw);
+            $('#apw').value = '';
+            if (em) await openByEmail(em);
+            resolve();
+          } catch (e) { console.warn(e); msg.textContent = e && e.code === 'none' ? e.message : adminErr(e); b.disabled = false; }
+        };
+      }
+      function setup() {
+        shell(main, '<h1>🛡️ Set up the admin password</h1><p style="max-width:520px">Only once. Choose a password only you know — it opens every school on this site. Write it down somewhere safe.</p>' +
+          '<div class="aform"><label for="ap1">New admin password</label><input id="ap1" type="password" autocomplete="new-password" minlength="8">' +
+          '<label for="ap2">Type it again</label><input id="ap2" type="password" autocomplete="new-password" minlength="8"></div>' +
+          '<div class="rowx" style="margin-top:14px"><button class="btn gold big" id="asave">Save the admin password</button><button class="btn ghost" id="aback2" style="' + DARK + '">Back</button></div><p class="small" id="amsg" style="opacity:.95"></p>');
+        $('#aback2').onclick = signIn;
+        $('#asave').onclick = async function () {
+          var b = this, a = $('#ap1').value, c = $('#ap2').value, msg = $('#amsg');
+          if (a.length < 8) { msg.textContent = 'Use at least 8 characters.'; return; }
+          if (a !== c) { msg.textContent = 'The two passwords aren’t the same.'; return; }
+          b.disabled = true; msg.textContent = 'Saving…';
+          try { await Cloud.adminCreate(a); $('#ap1').value = $('#ap2').value = ''; resolve(); }
+          catch (e) { console.warn(e); msg.textContent = adminErr(e); b.disabled = false; }
+        };
+      }
+      signIn();
+    });
+  }
+  // signed in as the site admin, no school picked yet: find one by email, or pick from every school
+  function adminPicker(main) {
+    return new Promise(function (resolve) {
+      shell(main, '<h1>🛡️ Site admin</h1><p>Signed in as the site admin. Open a school by the email of its principal (or someone with full access), or pick it below.</p>' +
+        '<div class="rowx"><input id="aem" type="email" autocomplete="off" placeholder="principal@gmail.com" style="max-width:340px"><button class="btn gold" id="ago">Open</button><button class="btn ghost" id="aout" style="' + DARK + '">Sign out</button></div>' +
+        '<p class="small" id="amsg" style="opacity:.95;min-height:1.2em"></p><div class="alist" id="alist"><p class="small" style="opacity:.8">Loading the schools…</p></div>');
+      $('#aout').onclick = function () { ssSet('gc-admin-sid', ''); Cloud.signOut().then(function () { location.href = location.pathname; }); };
+      $('#aem').onkeydown = function (e) { if (e.key === 'Enter') $('#ago').click(); };
+      $('#ago').onclick = async function () {
+        var em = $('#aem').value.trim(); if (!em) { $('#aem').focus(); return; }
+        try { resolve(await openByEmail(em)); } catch (e) { $('#amsg').textContent = e && e.code === 'none' ? e.message : adminErr(e); }
+      };
+      Cloud.allSchools().then(function (all) {
+        $('#alist').innerHTML = all.length ? '<p class="small" style="opacity:.85;margin:0 0 6px">' + all.length + ' school' + (all.length === 1 ? '' : 's') + ' on this site</p>' + all.map(function (sc) {
+          return '<button type="button" class="aschool" data-sid="' + esc(sc.id) + '"><b dir="auto">' + esc(sc.name || 'School') + '</b><span>' + esc(sc.ownerEmail || 'principal’s email not known yet') + ((sc.admins || []).length ? ' · +' + sc.admins.length + ' with full access' : '') + (sc.created ? ' · since ' + new Date(sc.created).toLocaleDateString() : '') + '</span></button>';
+        }).join('') : '<p class="small">No schools yet.</p>';
+        $$('#alist [data-sid]').forEach(function (b) { b.onclick = function () { var sc = all.find(function (x) { return x.id === b.dataset.sid; }); ssSet('gc-admin-sid', sc.id); resolve(sc); }; });
+      }, function (e) { $('#alist').innerHTML = '<p class="small">' + esc(adminErr(e)) + '</p>'; });
+    });
+  }
+  function adminBar(school) {
+    var d = document.createElement('div'); d.className = 'adminbar';
+    d.innerHTML = '<span>🛡️ <b>Site admin</b> — <bdi>' + esc(school.name || 'School') + '</bdi>' + (school.ownerEmail ? ' · ' + esc(school.ownerEmail) : '') + '</span><button type="button" id="abSwitch">Switch school</button><button type="button" id="abOut">Sign out</button>';
+    document.body.insertBefore(d, document.body.firstChild);
+    $('#abSwitch', d).onclick = function () { ssSet('gc-admin-sid', ''); location.href = location.pathname; };
+    $('#abOut', d).onclick = function () { ssSet('gc-admin-sid', ''); Cloud.signOut().then(function () { location.href = location.pathname; }); };
+  }
   function createSchoolForm(main) {
     return new Promise(function (resolve) {
       shell(main, '<h1>Set up your school</h1><p>This makes your school’s own space. You’ll be its principal account: the only one that can run games.</p>' +
@@ -477,7 +565,11 @@
   async function cloudBoot(main) {
     var params = new URLSearchParams(location.search), linkSid = params.get('s'), saved = lsGet('ufz-school'), school = null;
     try {
-      if (Cloud.isGoogle()) {
+      if (Cloud.isSiteAdmin()) {
+        var asid = linkSid || ssGet('gc-admin-sid');
+        if (asid) school = await Cloud.getSchool(asid);
+        if (!school) school = await adminPicker(main);
+      } else if (Cloud.isGoogle()) {
         if (linkSid) school = await Cloud.getSchool(linkSid);
         if (!school) school = await Cloud.mySchool();
         if (!school) school = await Cloud.adminSchool();   // the principal gave this email full access
@@ -496,12 +588,15 @@
       return null;
     }
     App.school = school; App.cloud = true;
-    // the principal, or someone the principal gave full access (by their Google email)
-    App.principal = school.owner === Cloud.user.uid;
+    // the principal, someone the principal gave full access (by their Google email), or the site admin
+    App.siteAdmin = Cloud.isSiteAdmin();
+    App.isOwnerUser = school.owner === Cloud.user.uid;
+    App.principal = App.isOwnerUser || App.siteAdmin;
     App.owner = App.principal || (Cloud.isGoogle() && Cloud.user.emailVerified !== false && !!Cloud.email() && (school.admins || []).indexOf(Cloud.email()) >= 0);
     App.uid = safeSeg(Cloud.user.uid);
     App.email = Cloud.user.email || '';
-    lsSet('ufz-school', school.id);
+    if (App.siteAdmin) { ssSet('gc-admin-sid', school.id); adminBar(school); }
+    else { lsSet('ufz-school', school.id); if (App.isOwnerUser) Cloud.noteOwnerEmail(school); }
     if (linkSid !== school.id) history.replaceState(null, '', location.pathname + '?s=' + encodeURIComponent(school.id) + location.hash);
     App.db = Cloud.db(school.id);
     return school;

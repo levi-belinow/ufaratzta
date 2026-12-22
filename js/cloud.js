@@ -30,6 +30,35 @@
   };
   Cloud.isGoogle = function () { return !!(Cloud.user && !Cloud.user.isAnonymous); };
 
+  /* the site admin: one account, signed in with the admin password (Firebase email + password),
+     that can open every school. The database rules trust it through siteadmin/config. */
+  var ADMIN_EMAIL = 'site-admin@ufaratzta.app';
+  Cloud.ADMIN_EMAIL = ADMIN_EMAIL;
+  Cloud.isSiteAdmin = function () { return !!(Cloud.user && !Cloud.user.isAnonymous && String(Cloud.user.email || '').toLowerCase() === ADMIN_EMAIL); };
+  Cloud.adminSignIn = async function (pw) { var r = await Cloud.M.auth.signInWithEmailAndPassword(Cloud.auth, ADMIN_EMAIL, pw); Cloud.user = r.user; return r.user; };
+  Cloud.adminCreate = async function (pw) {
+    var r = await Cloud.M.auth.createUserWithEmailAndPassword(Cloud.auth, ADMIN_EMAIL, pw); Cloud.user = r.user;
+    var F = Cloud.M.fs; await F.setDoc(F.doc(Cloud.fs, 'siteadmin', 'config'), { uid: r.user.uid, at: Date.now() });
+    return r.user;
+  };
+  // a school by someone's email: the principal's, or someone the principal gave full access
+  Cloud.schoolByEmail = async function (em) {
+    em = String(em || '').trim().toLowerCase(); if (!em) return null;
+    var F = Cloud.M.fs, s = await F.getDocs(F.query(F.collection(Cloud.fs, 'schools'), F.where('ownerEmail', '==', em), F.limit(1)));
+    if (!s.empty) return Object.assign({ id: s.docs[0].id }, s.docs[0].data());
+    var a = await F.getDoc(F.doc(Cloud.fs, 'adminOf', em));
+    return a.exists() && a.data().sid ? Cloud.getSchool(a.data().sid) : null;
+  };
+  Cloud.allSchools = async function () {
+    var F = Cloud.M.fs, s = await F.getDocs(F.collection(Cloud.fs, 'schools'));
+    return s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }).sort(function (a, b) { return (b.created || 0) - (a.created || 0); });
+  };
+  // remember the principal's email on the school, so the site admin can find it
+  Cloud.noteOwnerEmail = function (school) {
+    var em = Cloud.email(); if (!em || school.ownerEmail === em || school.owner !== Cloud.user.uid) return;
+    var F = Cloud.M.fs; F.setDoc(F.doc(Cloud.fs, 'schools', school.id), { ownerEmail: em }, { merge: true }).catch(function () { });
+  };
+
   Cloud.signInGoogle = async function () {
     var A = Cloud.M.auth, p = new A.GoogleAuthProvider();
     p.setCustomParameters({ prompt: 'select_account' });
@@ -69,7 +98,7 @@
   };
   Cloud.createSchool = async function (name) {
     var F = Cloud.M.fs, id = Store.uid();
-    var data = { owner: Cloud.user.uid, name: name, created: Date.now() };
+    var data = { owner: Cloud.user.uid, ownerEmail: Cloud.email(), name: name, created: Date.now() };
     await F.setDoc(F.doc(Cloud.fs, 'schools', id), data);
     return Object.assign({ id: id }, data);
   };

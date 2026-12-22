@@ -262,7 +262,7 @@
     box.innerHTML = '<div class="eyebrow">Running the game</div><h3>👑 People with full access</h3>' +
       '<p class="small muted">Someone you add here can do everything you can — run games, write quizzes, classes and cards, settings and music. They sign in at the main site with Google, using the email you add. Teachers who only scan don’t need this: send them the scanner link.</p>' +
       '<div class="list admlist">' +
-        '<div class="item"><span class="grow"><b>' + esc(pr ? me : (sc.ownerEmail || 'The principal')) + '</b>' + (pr ? ' <span class="small muted">(you)</span>' : '') + '</span><span class="pill">Principal</span></div>' +
+        '<div class="item"><span class="grow"><b>' + esc(A.isOwnerUser ? me : (sc.ownerEmail || 'The principal')) + '</b>' + (A.isOwnerUser ? ' <span class="small muted">(you)</span>' : '') + '</span><span class="pill">Principal</span></div>' +
         list.map(function (e) { return '<div class="item"><span class="grow"><b>' + esc(e) + '</b>' + (e === me ? ' <span class="small muted">(you)</span>' : '') + '</span><span class="pill">Full access</span>' + (pr ? '<button class="btn sm ghost red" data-rmadm="' + esc(e) + '">Remove</button>' : '') + '</div>'; }).join('') +
       '</div>' +
       (pr ? '<div class="admadd"><input id="admEmail" type="email" inputmode="email" autocomplete="off" placeholder="their Google email, e.g. name@gmail.com"><button class="btn" id="admAdd">Give full access</button></div><p class="small muted" id="admMsg" style="margin:6px 0 0"></p>'
@@ -570,7 +570,7 @@
           '<label class="rowx" style="color:var(--ink)"><input type="checkbox" id="s_lock" style="width:auto;min-height:0"' + (s.lockFirst ? ' checked' : '') + '> Lock each answer once it’s scanned</label>' +
           '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_names" style="width:auto;min-height:0"' + (s.anon2 === true ? ' checked' : '') + '> Keep the projector anonymous — don’t show which students were scanned (you still see every answer on the Play page)</label>' +
           '<label class="rowx" style="color:var(--ink);margin-top:8px"><input type="checkbox" id="s_top" style="width:auto;min-height:0"' + (s.showTop ? ' checked' : '') + '> Show the top 5 students at the end of a game</label></div>' +
-          (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>' + (A.principal ? 'Principal account' : 'Your account') + '</h3><p class="small muted">Signed in as <b>' + esc(A.email) + '</b>' + (A.principal ? '' : ' — full access, given by the principal') + '.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' +
+          (A.cloud ? '<div class="panel"><div class="eyebrow">Account</div><h3>' + (A.siteAdmin ? '🛡️ Site admin' : A.principal ? 'Principal account' : 'Your account') + '</h3><p class="small muted">' + (A.siteAdmin ? 'You opened this school as the site admin' + (A.school && A.school.ownerEmail ? ' — its principal is <b>' + esc(A.school.ownerEmail) + '</b>' : '') : 'Signed in as <b>' + esc(A.email) + '</b>' + (A.principal ? '' : ' — full access, given by the principal')) + '.</p><div class="rowx"><button class="btn sm ghost" id="signout">Sign out</button></div></div>' +
             '<div class="panel" id="admins"></div>' : '') +
           '</div></div>';
         function drawBeh() {
