@@ -984,3 +984,22 @@ body:has(.streambox:not([hidden])) #mplayer{display:none}
 .adminbar{position:sticky;top:0;z-index:70;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;padding:6px 12px;background:#111827;color:#fff;font-size:13px}
 .adminbar button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:999px;padding:4px 12px;font:inherit;font-weight:700;cursor:pointer}
 body[data-view="screen"] .adminbar{display:none}
+.names .dqn{background:color-mix(in srgb,var(--bad,#e11d48) 12%,transparent);color:var(--bad,#e11d48);text-decoration:line-through}
+.dqmode{display:grid;gap:8px;margin:10px 0 4px}
+/* the video before a question */
+.vidlayer{position:fixed;inset:0;z-index:60;background:radial-gradient(1200px 700px at 50% 30%,#1b2366,#070a24);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2vh,22px);padding:clamp(12px,2.5vw,36px);color:#fff}
+.vidtop{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;justify-content:center;font-size:clamp(18px,2vw,30px)}
+.vidtop span{color:var(--acc);font-weight:800}
+.vidframe{width:min(92vw,calc(78vh * 16 / 9));aspect-ratio:16/9;border-radius:22px;overflow:hidden;background:#000;box-shadow:0 30px 80px -30px rgba(0,0,0,.8)}
+.vidp,.vidp iframe,.vidp video{width:100%;height:100%;display:block;border:0;background:#000}
+.vidp .vmsg{display:grid;place-items:center;height:100%;margin:0;padding:20px;text-align:center;opacity:.8}
+.vidctl{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.vidctl button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:999px;padding:10px 18px;font:inherit;font-weight:800;cursor:pointer}
+.vidctl button.go{background:var(--acc);color:#2a1d00}
+.vidlayer.ended .vidctl button.go{animation:vpulse 1.2s ease-in-out infinite}
+@keyframes vpulse{50%{transform:scale(1.07);box-shadow:0 0 0 10px rgba(255,216,77,.25)}}
+.qvid{display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(236,72,153,.1));flex-wrap:wrap}
+.qvid .qvi{font-size:26px}
+.qvid input{width:70px;padding:4px 6px}
+.qvidadd{display:grid;gap:8px;margin-top:10px;padding:12px;border-radius:14px;border:2px dashed var(--line,rgba(0,0,0,.15))}
+.qvidadd[hidden]{display:none}
