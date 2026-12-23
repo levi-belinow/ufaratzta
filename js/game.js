@@ -534,7 +534,7 @@
           if (A.pendingQuiz) { selQ = A.pendingQuiz; A.pendingQuiz = null; }
           if (!qz.some(function (z) { return z.id === selQ; })) selQ = qz.length ? qz[0].id : null;
           var off = form ? form.off : [];
-          el.innerHTML = '<div class="spread"><h1>Start a new game</h1><button type="button" class="btn ghost" id="invite">👥 Game crew & scanners</button></div>' + (A.crewLine ? A.crewLine() : '') +
+          el.innerHTML = '<div class="spread"><h1>Start a new game</h1>' + (A.cloud ? '' : '<button type="button" class="btn ghost" id="invite">👥 Invite people to scan</button>') + '</div>' + (A.crewTile ? A.crewTile('dplay') : '') +
             (cl.some(function (c) { return (c.students || []).length; }) ? '<div class="quickbar"><span><b>In a hurry?</b> Every class plays with your usual settings — just pick the quiz.</span><button type="button" class="btn gold" id="quickPlay">⚡ Quick game</button></div>' : '') +
             '<div class="startgrid"><div class="stack">' +
             // step 1 — the quiz
@@ -564,8 +564,8 @@
             });
           };
           $('#qNew', el).onclick = function () { A.newQuiz(); };
-          $('#invite', el).onclick = function () { if (A.crewDialog) A.crewDialog(); else A.invite(); };
-          if (A.bindCrewLine) A.bindCrewLine(el);
+          if ($('#invite', el)) $('#invite', el).onclick = A.invite;
+          if (A.bindCrewTile) A.bindCrewTile(el);
           if ($('#quickPlay', el)) $('#quickPlay', el).onclick = A.quickGame;
           if ($('#qSample', el)) $('#qSample', el).onclick = function () { var id = A.newId(); saveForm(); selQ = id; A.save('quizzes/' + id, A.sampleQuiz()).then(drawStart); };
           if ($('#cImp', el)) $('#cImp', el).onclick = A.importStudents;

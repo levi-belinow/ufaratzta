@@ -32,7 +32,7 @@
             .concat([tile('', '❓', 'Quizzes', nq ? nq + ' ready · write or import' : 'Write or import', '', 'quizzes'), tile('', '👥', 'Classes & cards', st.length ? st.length + ' students · print cards' : 'Names, photos, printing', '', 'classes'), tile('', '📜', 'Pesukim', '& Brachos to say together', '', 'say'), tile('music', '🎵', 'Music', sn)]);
           var mhome = '<div class="mhome"><div class="mhello"><b>' + hello + '</b>' + (s.school ? '<span dir="auto">' + esc(s.school) + '</span>' : '') + '</div>' +
             (live ? '<a class="mlive" href="#play"><span class="pill live">Live</span><b dir="auto">' + esc(live.title) + '</b><span class="small">Question ' + (live.q + 1) + ' of ' + live.questions.length + ' · ' + A.phaseName(live.phase) + '</span><span class="btn gold big">▶ Continue the game</span></a>' : '') +
-            '<div class="mgrid">' + mtiles.join('') + (A.cloud ? tile('crew', '👥', 'Game crew', 'Director · MC · Mashgiach · Scanners', 'wide soft') : '') + '</div>' +
+            '<div class="mgrid">' + mtiles.join('') + '</div>' +
             (doneN < 4 && !live ? '<div class="msetup"><div class="spread"><b>Getting started</b><span class="small muted">' + doneN + ' of 4 done</span></div>' + steps.map(function (x, i) { return '<a href="#' + x.href + '" class="' + (x.done ? 'done' : '') + '"' + (!x.done && x.act ? ' data-step="' + x.act + '"' : '') + '><span class="ck">' + (x.done ? '✓' : i + 1) + '</span><span class="grow">' + esc(x.t) + '</span><span aria-hidden="true">›</span></a>'; }).join('') + '</div>' : '') + '</div>';
           el.innerHTML = mhome +
             '<section class="hero"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +

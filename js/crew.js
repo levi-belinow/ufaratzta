@@ -91,6 +91,21 @@
       load(true).then(function () { if (openRole && A.CREW[openRole]) job(openRole); else list(); });
     });
   };
+  // the big “Set up the Game Crew” tile (Home, phone Home, Start a new game)
+  A.crewTile = function (extra) {
+    if (!A.cloud || !A.owner) return '';
+    return '<button type="button" class="crewcta ' + (extra || '') + '" data-crewcta><span class="ccicons" aria-hidden="true"><i>🖥️</i><i>🎤</i><i>⚖️</i><i>📷</i></span>' +
+      '<span class="cctext"><b>Set up the Game Crew</b><span>Director · MC · Mashgiach · Scanners — send each one a link</span><span class="ccstat" data-crewstat></span></span><span class="ccgo" aria-hidden="true">›</span></button>';
+  };
+  A.bindCrewTile = function (el) {
+    $$('[data-crewcta]', el).forEach(function (b) { b.onclick = function (e) { e.preventDefault(); A.crewDialog(); }; });
+    var st0 = $$('[data-crewstat]', el); if (!st0.length) return;
+    load().then(function () {
+      var on = ROLES.filter(function (r) { return (st.keys || {})[r]; });
+      var txt = on.length ? on.map(function (r) { var n = joined(r).length; return A.CREW[r].icon + ' ' + A.CREW[r].name + (n ? ' ✓' : ' · link sent'); }).join('   ') : 'Right now you do every job yourself';
+      st0.forEach(function (x) { x.textContent = txt; });
+    });
+  };
   // a short line in “Start a new game”: who does each job
   A.crewLine = function () { return A.cloud && A.owner ? '<div class="crewline" id="crewline"><span class="small muted">👥 Game crew:</span> <span id="crewchips" class="small muted">…</span> <button type="button" class="btn sm ghost" id="crewpick">Choose helpers</button></div>' : ''; };
   A.bindCrewLine = function (el) {
