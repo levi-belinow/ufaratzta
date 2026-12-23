@@ -771,7 +771,7 @@ body{-webkit-tap-highlight-color:transparent}
   .mfoot{margin:18px auto 6px;padding:12px 10px;font-size:12px}
   .mfoot [lang=he]{font-size:14px}
   /* ---------- Home: a dashboard of big buttons ---------- */
-  body[data-view=home] main > .hero,body[data-view=home] main > .steps,body[data-view=home] main > .saypanel,body[data-view=home] main > .grid,body[data-view=home] main > .invpanel{display:none}
+  body[data-view=home] main > .hero,body[data-view=home] main > .steps,body[data-view=home] main > .saypanel,body[data-view=home] main > .grid,body[data-view=home] main > .invpanel,body[data-view=home] main > .crewcta{display:none}
   .mhome{display:block}
   .mhello{display:grid;gap:2px;margin:4px 2px 14px}
   .mhello b{font:700 28px/1.1 var(--disp);color:var(--ink)}
@@ -1067,3 +1067,23 @@ body[data-view="screen"] .adminbar{display:none}
 @media (max-width:520px){.ctiles{grid-template-columns:1fr 1fr}.ctile{min-height:108px}}
 .crewmodal .ctiles{grid-template-columns:1fr 1fr}
 .mlsign{border:0;background:none;color:var(--b1,#4338CA);font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;padding:0 2px}
+/* the big “Set up the Game Crew” tile */
+.crewcta{display:flex;align-items:center;gap:16px;width:100%;margin:16px 0;padding:18px 20px;border:0;border-radius:26px;cursor:pointer;text-align:start;font:inherit;color:#fff;
+  background:linear-gradient(120deg,#7C3AED 0%,#DB2777 55%,#F59E0B 100%);box-shadow:0 18px 40px -18px rgba(219,39,119,.75);position:relative;overflow:hidden;transition:transform .12s ease,box-shadow .2s}
+.crewcta::after{content:"";position:absolute;inset:-40% auto -40% -30%;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);transform:skewX(-20deg);animation:ccshine 4.5s ease-in-out infinite}
+@keyframes ccshine{0%,60%{left:-40%}100%{left:130%}}
+.crewcta:hover{box-shadow:0 22px 46px -18px rgba(219,39,119,.85)}
+.crewcta:active{transform:scale(.98)}
+.ccicons{display:grid;grid-template-columns:1fr 1fr;gap:5px;flex:none}
+.ccicons i{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.22);font-style:normal;font-size:18px}
+.cctext{display:grid;gap:3px;flex:1;min-width:0}
+.cctext b{font:700 clamp(20px,2.4vw,26px)/1.1 var(--disp)}
+.cctext > span{font-size:14px;font-weight:600;opacity:.92}
+.cctext .ccstat{display:inline-block;justify-self:start;margin-top:4px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.2);font-size:12px;font-weight:800}
+.cctext .ccstat:empty{display:none}
+.ccgo{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff;color:#DB2777;font-size:30px;font-weight:800;flex:none;line-height:1}
+.crewcta.mgridwide{grid-column:1/-1;margin:2px 0;padding:16px;gap:12px}
+.crewcta.mgridwide .ccicons i{width:30px;height:30px;font-size:16px}
+.crewcta.mgridwide .ccgo{width:38px;height:38px;font-size:26px}
+.crewcta.dplay{margin:6px 0 16px}
+@media (prefers-reduced-motion:reduce){.crewcta::after{animation:none;display:none}}
