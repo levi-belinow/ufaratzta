@@ -9,6 +9,7 @@
     mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.13.0/mammoth.browser.min.js'
   };
   var loading = {};
+  A.lib = function (name) { return lib(name); };
   function lib(name) {
     if (window[name]) return Promise.resolve(window[name]);
     if (loading[name]) return loading[name];
@@ -26,7 +27,7 @@
 
   /* unpack a drop: spreadsheets, documents, text and pictures (ZIPs are opened) */
   async function collect(files) {
-    var out = { sheets: [], docs: [], texts: [], images: {}, other: [] };
+    var out = { sheets: [], docs: [], texts: [], images: {}, other: [], quizfiles: [], all: {} };
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       if (ZIP.test(f.name)) {
@@ -42,7 +43,9 @@
     return out;
   }
   function add(out, f) {
-    if (IMG.test(f.name)) out.images[base(f.name)] = f;
+    out.all[base(f.name)] = f;
+    if (A.isQuizFile && A.isQuizFile(base(f.name))) out.quizfiles.push(f);
+    else if (IMG.test(f.name)) out.images[base(f.name)] = f;
     else if (SHEET.test(f.name)) out.sheets.push(f);
     else if (DOC.test(f.name)) out.docs.push(f);
     else if (TXT.test(f.name)) out.texts.push(f);
@@ -497,14 +500,21 @@
       '<details class="guidebox"' + (mode === 'tb' ? '' : ' open') + '><summary><b>How should the file look?</b> <span class="small muted">— or start from a template</span></summary>' + guideHtml() +
       '<div class="rowx" style="margin-top:10px"><button class="btn sm" id="qtpl">⬇ Excel template</button><button class="btn sm ghost" id="qtplw">⬇ Word template</button></div></details>', function (box, close) {
       box.classList.add('wide');
-      dropZone($('#qdrop', box), { multiple: true, accept: '.xlsx,.xls,.csv,.tsv,.ods,.docx,.txt,.zip,image/*', title: 'Drop your quiz file here', hint: 'Excel, CSV, Word, text or ZIP — pictures too', onFiles: function (f) { var g = $('.guidebox', box); if (g) g.open = false; load(f); } });
+      dropZone($('#qdrop', box), { multiple: true, accept: '.xlsx,.xls,.csv,.tsv,.ods,.docx,.txt,.zip,.json,image/*', title: 'Drop your quiz file here', hint: 'Excel, CSV, Word, text or ZIP — pictures too, or a quiz downloaded from GishmaCard', onFiles: function (f) { var g = $('.guidebox', box); if (g) g.open = false; load(f); } });
       $('#qtpl', box).onclick = function () { xlsxTemplate().catch(function (e) { A.note(e.message || 'Could not make the template'); }); };
       $('#qtplw', box).onclick = function () { docxTemplate().catch(function (e) { A.note(e.message || 'Could not make the template'); }); };
       var parsed = null;
       async function load(files) {
         var st = $('#qstep', box); st.innerHTML = '<p class="muted">Reading…</p>';
         try {
-          var c = await collect(files), res = { qs: [], skipped: 0 }, title = c.zipName || '';
+          var c = await collect(files), res = { qs: [], skipped: 0 }, title = c.zipName || '', meta = null, lost = 0;
+          // a quiz downloaded from GishmaCard: everything comes from its own file (its Excel copy is only for reading)
+          if (c.quizfiles.length) { c.sheets = []; c.docs = []; c.texts = []; c.images = {}; }
+          for (var qf = 0; qf < c.quizfiles.length; qf++) {
+            var rq = await A.readQuizFile(c.quizfiles[qf], function (n) { return c.all[base(n)] || null; });
+            res.qs = res.qs.concat(rq.qs); title = rq.title; meta = meta || rq.meta;
+          }
+          res.qs.forEach(function (q) { lost += q._lost || 0; });
           for (var i = 0; i < c.sheets.length; i++) {
             var shs = await readSheets(c.sheets[i]);
             shs.forEach(function (sh) { var r = fromRows(sh.rows); if (sh.tb) r.qs.forEach(function (q) { q._tb = true; }); res.qs = res.qs.concat(r.qs); res.skipped += r.skipped; });
@@ -518,13 +528,14 @@
             var want = q._img, n = q._num || k + 1, f = null;
             if (want && !/^https?:/i.test(want)) { f = imgs[want] || imgs[Object.keys(imgs).find(function (x) { return x.replace(/\.[^.]+$/, '') === want.replace(/\.[^.]+$/, ''); })]; if (!f) missing.push(want); }
             if (!f) { var key = Object.keys(imgs).find(function (x) { return new RegExp('^(q|question|שאלה)?[ _-]?0*' + n + '\\.[a-z]+$', 'i').test(x); }); if (key) f = imgs[key]; }
-            q._file = f || null; if (f) nImg++;
+            q._file = f || null; if (f || q._picFile) nImg++;
           });
           if (!res.qs.length) { st.innerHTML = '<p class="muted">No questions found in that file. Open “How should the file look?” below for the format.</p>'; return; }
-          parsed = res; parsed.title = (title || 'Imported quiz').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+          parsed = res; parsed.meta = meta; parsed.title = meta ? title : (title || 'Imported quiz').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+          var nVid = res.qs.filter(function (q) { return q._vidFile || (q.video && q.video.yt); }).length;
           if (mode === 'tb') res.qs.forEach(function (q) { q._tb = true; });
           var nTb = res.qs.filter(function (q) { return q._tb; }).length, nTodo = res.qs.filter(function (q) { return q._todo; }).length;
-          st.innerHTML = '<div class="panel tint" style="margin-top:14px"><b>' + (res.qs.length - nTb) + ' questions</b>' + (nTb ? ' · <b>' + nTb + ' tiebreak</b>' : '') + (nImg ? ' · ' + nImg + ' with pictures' : '') + (res.skipped ? ' · ' + res.skipped + ' line' + (res.skipped > 1 ? 's' : '') + ' skipped (not a question)' : '') + (nTodo ? '<div class="small" style="color:#B45309;margin-top:4px">✎ ' + nTodo + ' question' + (nTodo > 1 ? 's have' : ' has') + ' no answers yet — you can fill them in after importing.</div>' : '') + (missing.length ? '<div class="small" style="color:var(--bad)">Pictures not found: ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? '…' : '') + '</div>' : '') +
+          st.innerHTML = '<div class="panel tint" style="margin-top:14px"><b>' + (res.qs.length - nTb) + ' questions</b>' + (nTb ? ' · <b>' + nTb + ' tiebreak</b>' : '') + (nImg ? ' · ' + nImg + ' with pictures' : '') + (nVid ? ' · ' + nVid + ' with videos' : '') + (lost ? ' · <span style="color:var(--bad)">' + lost + ' picture/video missing from the file</span>' : '') + (res.skipped ? ' · ' + res.skipped + ' line' + (res.skipped > 1 ? 's' : '') + ' skipped (not a question)' : '') + (nTodo ? '<div class="small" style="color:#B45309;margin-top:4px">✎ ' + nTodo + ' question' + (nTodo > 1 ? 's have' : ' has') + ' no answers yet — you can fill them in after importing.</div>' : '') + (missing.length ? '<div class="small" style="color:var(--bad)">Pictures not found: ' + esc(missing.slice(0, 5).join(', ')) + (missing.length > 5 ? '…' : '') + '</div>' : '') +
             '<div class="list" style="margin-top:10px;max-height:40vh;overflow:auto">' + res.qs.map(function (q, k) {
               var ch = A.qChoices(q);
               return '<div class="item" style="display:block"><div class="spread"><b dir="' + (q.lang === 'he' ? 'rtl' : 'ltr') + '" style="flex:1 1 220px"><bdi>' + (k + 1) + '.</bdi> ' + esc(q.text) + '</b>' + (q._tb ? '<span class="pill tbpill">⚖ Tiebreak</span>' : '') + (q._todo ? '<span class="pill todopill">✎ needs answers</span>' : '') + '<span class="pill">' + (q._todo ? 'Multiple choice' : q.kind === 'survey' ? 'Survey' : q.kind === 'tf' ? 'True / false' : 'Multiple choice') + (q._file ? ' · picture' : '') + (q.timer ? ' · ' + q.timer + 's' : '') + '</span></div>' +
@@ -533,12 +544,15 @@
             '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="qGo">Add ' + res.qs.length + ' questions</button></div>';
           $('#qGo', st).onclick = async function () {
             var b = this; b.disabled = true; b.textContent = 'Adding…';
+            var nv = parsed.qs.filter(function (q) { return q._vidFile; }).length, kv = 0;
             for (var k = 0; k < parsed.qs.length; k++) {
               var q = parsed.qs[k];
+              if (q._vidFile) { kv++; b.textContent = 'Adding video ' + kv + ' of ' + nv + '…'; }
               if (q._file) { try { q.img = await A.saveImage(q._file); } catch (e) { console.warn(e); } }
-              delete q._file; delete q._img; delete q._num; delete q._todo;
+              if (q._picFile || q._vidFile) await A.finishQuizFileQ(q);
+              delete q._file; delete q._img; delete q._num; delete q._todo; delete q._lost;
             }
-            close(); onDone(parsed.qs, parsed.title);
+            close(); onDone(parsed.qs, parsed.title, parsed.meta || {});
           };
         } catch (e) { console.error(e); st.innerHTML = '<p class="muted">Couldn’t read that: ' + esc(e.message || e) + '</p>'; }
       }

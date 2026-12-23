@@ -56,6 +56,7 @@
     var merged = A.merged();
     cards.forEach(function (c) {
       if (!look(c.card)) return;
+      if (A.outStud && A.outStud(G0, c.card, G0.q)) return;   // disqualified: the scan doesn't count
       var prev = my.a[c.card];
       if (!prev && !merged[c.card]) fresh++;
       if (prev && lockFirst) return;
@@ -78,17 +79,17 @@
   function drawOverlay(ctx, cards, sx, sy, look, lw) {
     var G0 = A.G.game, Q = G0 && G0.status === 'live' ? G0.questions[G0.q] : null;
     cards.forEach(function (c) {
-      var who = look(c.card), col = who ? COLORS[c.answer] : '#9aa0b8';
+      var who = look(c.card), dq = who && Q && A.outStud && A.outStud(G0, c.card, G0.q), col = dq ? '#e11d48' : who ? COLORS[c.answer] : '#9aa0b8';
       ctx.lineWidth = lw * 1.6; ctx.strokeStyle = col; ctx.fillStyle = col + '33';
       ctx.beginPath(); c.corners.forEach(function (p, i) { var x = p[0] * sx, y = p[1] * sy; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
       var minY = Math.min.apply(null, c.corners.map(function (p) { return p[1] * sy; })), cx = c.corners.reduce(function (s, p) { return s + p[0] * sx; }, 0) / 4;
-      var label = (who ? who.name : '#' + c.card), fs = Math.max(13, Math.min(30, lw * 9));
+      var label = (who ? who.name : '#' + c.card) + (dq ? ' — disqualified' : ''), fs = Math.max(13, Math.min(30, lw * 9));
       ctx.font = '700 ' + fs + 'px Rubik, sans-serif'; ctx.direction = A.HEB.test(label) ? 'rtl' : 'ltr';
       var tw = ctx.measureText(label).width, bw = tw + fs * 2.2, bx = cx - bw / 2, by = Math.max(2, minY - fs * 1.7);
       ctx.fillStyle = 'rgba(10,14,40,.82)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(bx, by, bw, fs * 1.5, fs * .4); else ctx.rect(bx, by, bw, fs * 1.5); ctx.fill();
       ctx.fillStyle = col; ctx.fillRect(bx + fs * 0.25, by + fs * 0.2, fs * 1.1, fs * 1.1);
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = '900 ' + fs + 'px "Frank Ruhl Libre", serif'; ctx.direction = 'rtl'; ctx.fillText(LET[c.answer], bx + fs * 0.8, by + fs * 0.78);
+      ctx.font = '900 ' + fs + 'px "Frank Ruhl Libre", serif'; ctx.direction = 'rtl'; ctx.fillText(dq ? '⛔' : LET[c.answer], bx + fs * 0.8, by + fs * 0.78);
       ctx.font = '700 ' + fs + 'px Rubik, sans-serif'; ctx.direction = A.HEB.test(label) ? 'rtl' : 'ltr';
       ctx.fillText(label, bx + fs * 1.5 + tw / 2, by + fs * 0.78);
       ctx.direction = 'ltr';
@@ -210,11 +211,12 @@
         var mine = myClass();
         sel.innerHTML = '<option value="">All classes</option>' + classes.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === mine ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('');
         if (!G0 || G0.status !== 'live' || G0.phase === 'lobby') { box.innerHTML = '<p class="small muted">When a question is open, you’ll see here who still needs to hold up a card.</p>'; $('#whoTitle', el).textContent = 'Who has answered'; return; }
-        var merged = A.merged(), roster = G0.roster || {}, got = [], miss = [];
-        Object.keys(roster).sort(function (a, b) { return a - b; }).forEach(function (card) { var r = roster[card]; if (mine && r[1] !== mine) return; (merged[card] ? got : miss).push(r[0]); });
+        var merged = A.merged(), roster = G0.roster || {}, got = [], miss = [], out = [];
+        Object.keys(roster).sort(function (a, b) { return a - b; }).forEach(function (card) { var r = roster[card]; if (mine && r[1] !== mine) return; if (A.outStud && A.outStud(G0, card, G0.q)) { out.push(r[0]); return; } (merged[card] ? got : miss).push(r[0]); });
         $('#whoTitle', el).textContent = got.length + ' of ' + (got.length + miss.length) + ' answered';
         box.innerHTML = (miss.length ? '<p class="small muted" style="margin:0 0 6px">Still missing</p><div class="names">' + miss.map(function (n) { return '<span class="miss" dir="auto">' + esc(n) + '</span>'; }).join('') + '</div>' : '<p><b>Everyone' + (mine ? ' in this class' : '') + ' answered. Yasher koach!</b></p>') +
-          (got.length ? '<p class="small muted" style="margin:12px 0 6px">Answered</p><div class="names">' + got.map(function (n) { return '<span class="got" dir="auto">' + esc(n) + '</span>'; }).join('') + '</div>' : '');
+          (got.length ? '<p class="small muted" style="margin:12px 0 6px">Answered</p><div class="names">' + got.map(function (n) { return '<span class="got" dir="auto">' + esc(n) + '</span>'; }).join('') + '</div>' : '') +
+          (out.length ? '<p class="small muted" style="margin:12px 0 6px">⛔ Disqualified — scanning them won’t count</p><div class="names">' + out.map(function (n) { return '<span class="dqn" dir="auto">' + esc(n) + '</span>'; }).join('') + '</div>' : '');
       }
       drawState(); drawWho(); if (lastShot) showShot();
       subs.push(A.on('game', function () { if (A.cur === 'scan') { drawState(); drawWho(); } }));

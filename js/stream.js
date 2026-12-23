@@ -180,5 +180,5 @@
     return { key: cur.id, at: (Date.now() - cur.t0) / 1000 };
   }
 
-  window.Stream = { parse: parse, isStream: isStream, kindOf: kindOf, name: function (id) { return NAMES[String(id).split(':')[0]] || ''; }, link: linkOf, title: title, play: play, stop: stop, setVol: setVol, position: position, playing: function () { return !!cur; } };
+  window.Stream = { ytApi: ytApi, parse: parse, isStream: isStream, kindOf: kindOf, name: function (id) { return NAMES[String(id).split(':')[0]] || ''; }, link: linkOf, title: title, play: play, stop: stop, setVol: setVol, position: position, playing: function () { return !!cur; } };
 })();

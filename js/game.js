@@ -6,8 +6,15 @@
   function cls(g, id) { return (g.classes || []).find(function (c) { return c.id === id; }) || { name: '?', color: '#888' }; }
   // disqualified: dq.g = for the whole game, dq.q[question] = for one question; keys 's' + card number (a student) or 'c' + class id
   function outClass(g, cid, qi) { var d = (g && g.dq) || {}; return !!((d.g && d.g['c' + cid]) || (qi != null && d.q && d.q[qi] && d.q[qi]['c' + cid])); }
-  function outStud(g, card, qi) { var d = (g && g.dq) || {}, r = ((g && g.roster) || {})[card]; return !!((d.g && d.g['s' + card]) || (qi != null && d.q && d.q[qi] && d.q[qi]['s' + card]) || (r && outClass(g, r[1], qi))); }
-  A.outClass = outClass; A.outStud = outStud;
+  function outStud(g, card, qi) { return !!dqMode(g, card, qi); }
+  // why a student can't answer: 'class' (his class is out), 'wrong' (counts against his team as a wrong answer), 'out' (taken out of his class's count)
+  function dqMode(g, card, qi) {
+    var d = (g && g.dq) || {}, r = ((g && g.roster) || {})[card];
+    if (r && outClass(g, r[1], qi)) return 'class';
+    var v = (d.g && d.g['s' + card]) || (qi != null && d.q && d.q[qi] && d.q[qi]['s' + card]);
+    return v ? (v === 'w' ? 'wrong' : 'out') : null;
+  }
+  A.outClass = outClass; A.outStud = outStud; A.dqMode = dqMode;
   // class % scoring: the class gets its share of the question's points — a 10-point question: 25% correct → 2.5, 100% → 10 (one decimal)
   function r1(x) { return Math.round((+x || 0) * 10) / 10; }
   function pctPts(ok, n, P) { return n ? r1(P * ok / n) : 0; }
@@ -77,8 +84,28 @@
   A.autoOf = auto;
   H.open = function (qi) {
     var G0 = g(), Q = G0.questions[qi];
+    // a question with a video: the kids watch it first, then the question opens
+    if (A.Video && A.Video.has(Q) && !(G0.phase === 'video' && G0.q === qi)) return upd({ q: qi, phase: 'video', closedAt: null, timerEnd: null, timerDur: null, autoAt: null, pauseLeft: null, videoCmd: null });
     return upd(Object.assign({ q: qi, phase: 'open', closedAt: null }, timing(G0, 'open', Q)));
   };
+  H.openNow = function () { var G0 = g(); if (G0.phase !== 'video') return Promise.resolve(); return upd(Object.assign({ phase: 'open', closedAt: null }, timing(G0, 'open', G0.questions[G0.q]))); };
+  // play / pause / replay the video on the projector, from any device that runs the game
+  H.videoCmd = function (c) { return upd({ videoCmd: { c: c, at: Date.now() } }); };
+  // one step back: leaderboard → answer; closed round → open again; a new question → the last answer
+  H.back = function () {
+    var G0 = g(), qi = G0.q;
+    if (G0.phase === 'board') return upd(Object.assign({ phase: 'reveal' }, timing(G0, 'reveal')));
+    if (G0.phase === 'closed') return upd(Object.assign({ phase: 'open', closedAt: null }, timing(G0, 'open', G0.questions[qi])));
+    if ((G0.phase === 'open' || G0.phase === 'video' || G0.phase === 'reveal') && qi > 0 && (G0.scored || {})[qi - 1]) return revealOf(G0, qi - 1);
+    if ((G0.phase === 'open' || G0.phase === 'video') && qi === 0) return upd({ phase: 'lobby', timerEnd: null, timerDur: null, autoAt: null });
+    return Promise.resolve();
+  };
+  // show a question that was already answered: its answer and its results, without scoring it again
+  function revealOf(G0, qi) {
+    var rq = (A.G.results && A.G.results.q && A.G.results.q[qi]) || {};
+    return upd(Object.assign({ q: qi, phase: 'reveal', closedAt: null, timerEnd: null, timerDur: null, pauseLeft: null, last: { q: qi, per: rq.per || {}, counts: rq.counts || [], bonuses: [], up: null, upBy: 0, again: true } }, timing(G0, 'reveal')));
+  }
+  A.canBack = function (G0) { return !!G0 && G0.status === 'live' && (G0.phase === 'board' || G0.phase === 'closed' || ((G0.phase === 'open' || G0.phase === 'video') && (G0.q === 0 || (G0.scored || {})[G0.q - 1])) || (G0.phase === 'reveal' && G0.q > 0 && (G0.scored || {})[G0.q - 1])); };
   H.finish = function () { var G0 = g(); if (G0.phase !== 'open') return Promise.resolve(); return upd(Object.assign({ phase: 'closed', closedAt: Date.now() }, timing(G0, 'closed'))); };
   H.pause = function () {
     var G0 = g(), now = Date.now(), left = G0.phase === 'open' ? (G0.timerEnd ? G0.timerEnd - now : null) : (G0.autoAt ? G0.autoAt - now : null);
@@ -121,7 +148,7 @@
     var qs = G0.questions.concat([Q]);
     return upd(Object.assign({ questions: qs, tbUsed: (G0.tbUsed || 0) + 1, q: qs.length - 1, phase: 'open', closedAt: null }, timing(G0, 'open', Q)));
   };
-  H.next = function () { var G0 = g(); return G0.q + 1 < G0.questions.length ? H.open(G0.q + 1) : H.end(); };
+  H.next = function () { var G0 = g(); if (G0.q + 1 < G0.questions.length && (G0.scored || {})[G0.q + 1]) return revealOf(G0, G0.q + 1); return G0.q + 1 < G0.questions.length ? H.open(G0.q + 1) : H.end(); };
   H.end = function () { return upd({ phase: 'end', status: 'ended', ended: Date.now(), timerEnd: null, autoAt: null }); };
   H.points = function (cid, pts, why) {
     var game = g(), totals = A.clone(game.totals || {}), log = (game.log || []).slice();
@@ -135,9 +162,9 @@
     return upd({ totals: totals, log: game.log.filter(function (x) { return x.id !== id; }) });
   };
   // disqualify a student ('s' + card) or a class ('c' + id) for this question (scope 'q') or the whole game ('g'); on = false brings them back
-  H.dq = async function (key, scope, on) {
-    var game = g(), qi = game.q, dq = A.clone(game.dq || {}); dq.g = dq.g || {}; dq.q = dq.q || {};
-    if (on) { if (scope === 'g') dq.g[key] = true; else { dq.q[qi] = dq.q[qi] || {}; dq.q[qi][key] = true; } }
+  H.dq = async function (key, scope, on, mode) {
+    var game = g(), qi = game.q, dq = A.clone(game.dq || {}), v = mode === 'wrong' && key.charAt(0) === 's' ? 'w' : true; dq.g = dq.g || {}; dq.q = dq.q || {};
+    if (on) { if (scope === 'g') dq.g[key] = v; else { dq.q[qi] = dq.q[qi] || {}; dq.q[qi][key] = v; } }
     else { if (dq.g[key]) dq.g[key] = false; if (dq.q[qi] && dq.q[qi][key]) dq.q[qi][key] = false; }
     await upd({ dq: dq });
     if ((g().scored || {})[qi]) await H.rescore(qi);   // already revealed: work this question's points out again
@@ -188,7 +215,8 @@
     var counts = [0, 0, 0, 0], per = {}, resp = {}, stud = {}, bonuses = [], isTb = !!Q.tb, tbSet = Q.tbClasses || [], tbWin = null, hot = null;
     var streak = Object.assign({}, (results && results.streak) || {});
     var out = function (card) { return outStud(game, card, qi); }, nOut = {};
-    Object.keys(roster).forEach(function (card) { if (out(card)) nOut[roster[card][1]] = (nOut[roster[card][1]] || 0) + 1; });
+    // only students taken out of the count shrink their class; 'counts against the team' stays in it as a wrong answer
+    Object.keys(roster).forEach(function (card) { if (dqMode(game, card, qi) === 'out') nOut[roster[card][1]] = (nOut[roster[card][1]] || 0) + 1; });
     // a disqualified student doesn't count at all (not for the class's % either); a disqualified class gets nothing this question
     game.classes.forEach(function (c) { var dq = outClass(game, c.id, qi); per[c.id] = { n: dq ? c.n : Math.max(0, c.n - (nOut[c.id] || 0)), ans: 0, ok: 0, pts: 0, bonus: 0, dq: dq, out: dq ? 0 : (nOut[c.id] || 0) }; });
     Object.keys(merged).forEach(function (card) {
@@ -293,6 +321,7 @@
     var last = G0.q + 1 >= G0.questions.length;
     switch (G0.phase) {
       case 'lobby': return ['Show question 1', function () { return H.open(0); }, 'gold'];
+      case 'video': return ['▶ Start the question', H.openNow, 'gold'];
       case 'open': return ['Finish round', H.finish, 'red'];
       case 'closed': return ['Reveal answer', H.reveal, 'gold'];
       case 'reveal': return !last ? (boardDue(G0) ? ['Leaderboard', H.board, ''] : ['Next question', H.next, 'gold']) : (boardDue(G0) || needTb(G0) ? ['Leaderboard', H.board, ''] : ['Final results', H.next, 'gold']);
@@ -303,10 +332,17 @@
   /* quizzes from anywhere: write a new one, edit one, or import one */
   A.newQuiz = function () { A.pendingEdit = 'new'; if (A.cur === 'quizzes') A.route(); else A.go('quizzes'); };
   A.editQuiz = function (id) { A.pendingEdit = id; if (A.cur === 'quizzes') A.route(); else A.go('quizzes'); };
+  // a new quiz from imported questions (a downloaded GishmaCard quiz brings its language and fonts too)
+  A.quizFromImport = function (title, qs, tb, meta) {
+    meta = meta || {};
+    var z = { title: title, lang: meta.lang || (qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he'), updated: Date.now(), questions: qs, tiebreak: tb || [] };
+    if (meta.fontEn) z.fontEn = meta.fontEn; if (meta.fontHe) z.fontHe = meta.fontHe;
+    return z;
+  };
   A.importQuiz = function (done) {
-    A.importQuestions(function (qs0, title) {
+    A.importQuestions(function (qs0, title, meta) {
       var sp = A.splitTb(qs0), qs = sp.main;
-      var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs, tiebreak: sp.tb };
+      var id = A.newId(), z = A.quizFromImport(title, qs, sp.tb, meta);
       A.save('quizzes/' + id, z).then(function () { A.note('“' + title + '” is ready — ' + qs.length + ' questions'); A.confetti(1400); if (done) done(id); });
     });
   };
@@ -389,7 +425,7 @@
       });
     });
   };
-  A.phaseName = function (p) { return { lobby: 'Getting ready', open: 'Scanning open', closed: 'Round finished', reveal: 'Answer shown', board: 'Leaderboard', end: 'Game over' }[p] || p; };
+  A.phaseName = function (p) { return { lobby: 'Getting ready', video: '🎬 Video', open: 'Scanning open', closed: 'Round finished', reveal: 'Answer shown', board: 'Leaderboard', end: 'Game over' }[p] || p; };
   A.run = function (btn, fn) {
     if (btn) btn.disabled = true;
     return Promise.resolve().then(fn).catch(function (e) { console.error(e); A.note('That didn’t work — try again.'); }).finally(function () { if (btn) btn.disabled = false; });
@@ -402,7 +438,7 @@
     return (inQ ? '<button class="btn ghost red" data-dq="q">⛔ For ' + qn + '</button>' : '') + '<button class="btn ghost red" data-dq="g">⛔ For the whole game</button>';
   }
   function bindDq(box, key, close) {
-    $$('[data-dq]', box).forEach(function (b) { b.onclick = function () { var v = b.dataset.dq; A.run(b, function () { return H.dq(key, v, v !== 'back'); }).then(close); }; });
+    $$('[data-dq]', box).forEach(function (b) { b.onclick = function () { var v = b.dataset.dq, m = $('input[name=dqm]:checked', box); A.run(b, function () { return H.dq(key, v, v !== 'back', m ? m.value : 'out'); }).then(close); }; });
   }
   A.dqStudent = function (card) {
     var G0 = g(), r = (G0.roster || {})[card]; if (!r) return;
@@ -410,7 +446,10 @@
     var scored = (G0.scored || {})[G0.q];
     A.modal('<h3>⛔ <bdi>' + esc(r[0]) + '</bdi></h3><p class="small muted" style="margin-top:-4px"><bdi>' + esc(c.name) + '</bdi> · card #' + esc(card) + '</p>' +
       (clsOut ? '<p>The whole class is disqualified' + (outClass(G0, r[1]) ? ' for the game' : ' for this question') + '. Bring the class back from the scoreboard.</p>' :
-        '<p class="small">' + (isOut ? 'Disqualified ' + (outG ? 'for the whole game' : 'for this question') + '. Their answer doesn’t count.' : 'Their answer won’t count — not for them and not for their class’s % (the class is worked out without them). Out for the whole game also means they can’t be in the top 3.') + (scored ? ' This question’s points will be worked out again.' : '') + '</p><div class="rowx" style="margin-top:10px">' + dqButtons(G0, 's' + card, isOut, outG) + '</div>') +
+        (isOut ? '<p class="small">Disqualified ' + (outG ? 'for the whole game' : 'for this question') + ' — ' + (dqMode(G0, card, G0.q) === 'wrong' ? 'counts against the team as a wrong answer.' : 'taken out of the team’s count.') + ' Scanning his card won’t count.' + (scored ? ' This question’s points will be worked out again.' : '') + '</p>'
+          : '<p class="small">His answer won’t count, and scanning his card shows “disqualified”. Out for the whole game also means he can’t be in the top 3.' + (scored ? ' This question’s points will be worked out again.' : '') + '</p>' +
+            '<div class="dqmode"><b class="small">His team:</b><label class="pstyle"><input type="radio" name="dqm" value="out" checked><span><b>Team not affected</b><small>He’s taken out of his class’s count</small></span></label><label class="pstyle"><input type="radio" name="dqm" value="wrong"><span><b>Counts against the team</b><small>He counts as a wrong answer for his class</small></span></label></div>') +
+        '<div class="rowx" style="margin-top:10px">' + dqButtons(G0, 's' + card, isOut, outG) + '</div>') +
       '<div class="rowx end" style="margin-top:12px"><button class="btn ghost" data-close>Close</button></div>', function (box, close) { bindDq(box, 's' + card, close); });
   };
 
@@ -599,7 +638,8 @@
               '<p class="small muted" style="margin-top:8px">' + markLine(Q) + '</p>'
               : '<p style="margin:14px 0">Classes are ready. When you show question 1, scanning opens on every phone.</p>') +
             '<div class="rowx actrow" style="margin-top:14px">' + (act ? '<button class="btn big ' + act[2] + '" id="act">' + act[0] + '</button>' : '') +
-            (G0.phase === 'open' ? '<button class="btn ghost" id="skipRev">Finish & reveal</button>' : '') + (A.altAction(G0) ? '<button class="btn ghost" id="alt">' + A.altAction(G0)[0] + '</button>' : '') + '</div>' +
+            (G0.phase === 'open' ? '<button class="btn ghost" id="skipRev">Finish & reveal</button>' : '') + (A.altAction(G0) ? '<button class="btn ghost" id="alt">' + A.altAction(G0)[0] + '</button>' : '') + (A.canBack(G0) ? '<button class="btn ghost" id="goBack">◀ Back</button>' : '') + '</div>' +
+            (G0.phase === 'video' ? '<div class="rowx" style="margin-top:8px"><span class="small muted">🎬 On the projector:</span><button class="btn sm ghost" data-vc="play">⏯ Play / pause</button><button class="btn sm ghost" data-vc="replay">↺ Replay</button></div>' : '') +
             (G0.phase === 'reveal' || G0.phase === 'board' ? '<p class="small muted" style="margin:8px 0 0">' + boardNote(G0) + '</p>' : '') + autoBar(G0) + '</div>' +
             (showQ ? '<div class="panel"><div class="spread"><h3 style="margin:0">Answers in: ' + answered + ' of ' + total + '</h3>' + (done ? '' : '<span class="small muted">' + scanners + ' scanner' + (scanners === 1 ? '' : 's') + ' this round</span>') + '</div><div class="stack" style="margin-top:10px">' +
               G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div><div class="spread small"><span><span class="dot" style="background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></span><span>' + perC[c.id] + ' / ' + c.n + '</span></div><div class="bar"><i style="width:' + pct + '%;background:' + esc(c.color) + '"></i></div></div>'; }).join('') + '</div></div>' + whoPanel(G0, done) : '') +
@@ -612,6 +652,8 @@
             }).join('') || '<p class="small muted">Nothing yet.</p>') + '</div></div></div></div>';
           if ($('#act', el)) $('#act', el).onclick = function () { A.run(this, act[1]); };
           if ($('#skipRev', el)) $('#skipRev', el).onclick = function () { A.run(this, H.reveal); };
+          if ($('#goBack', el)) $('#goBack', el).onclick = function () { A.run(this, H.back); };
+          $$('[data-vc]', el).forEach(function (b) { b.onclick = function () { A.run(b, function () { return H.videoCmd(b.dataset.vc); }); }; });
           if ($('#alt', el)) $('#alt', el).onclick = function () { A.run(this, A.altAction(G0)[1]); };
           if ($('#abPause', el)) $('#abPause', el).onclick = function () { A.run(this, G0.paused ? H.resume : H.pause); };
           if ($('#abMode', el)) $('#abMode', el).onclick = function () { A.run(this, function () { return H.setAuto(!auto(G0)); }); };
@@ -673,7 +715,7 @@
         function timer() {
           var G0 = g(), an = $('#abNext', el);
           if (an && G0) { var at = G0.phase === 'open' ? G0.timerEnd : G0.autoAt, sec = at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : null, nx = A.nextAction(G0);
-            an.innerHTML = sec == null ? 'waiting' : G0.phase === 'open' ? 'round closes in <b>' + sec + 's</b>' : G0.phase === 'closed' ? 'revealing in <b>' + sec + 's</b>' : (nx ? A.esc(nx[0].replace(/^⚖ /, '')).toLowerCase() : 'next') + ' in <b>' + sec + 's</b>'; }
+            an.innerHTML = G0.phase === 'video' ? 'the question starts when the video ends' : sec == null ? 'waiting' : G0.phase === 'open' ? 'round closes in <b>' + sec + 's</b>' : G0.phase === 'closed' ? 'revealing in <b>' + sec + 's</b>' : (nx ? A.esc(nx[0].replace(/^⚖ /, '')).toLowerCase() : 'next') + ' in <b>' + sec + 's</b>'; }
           var t = $('#tmr', el); if (!t || !G0) return;
           if (G0.phase === 'open' && G0.timerEnd) { var s = Math.max(0, Math.ceil((G0.timerEnd - Date.now()) / 1000)); t.hidden = false; t.textContent = s; t.classList.toggle('low', s <= 5); }
           else t.hidden = true;
@@ -767,6 +809,7 @@
           if (G0.phase === 'lobby') return '<div class="lobby">' + A.fan('big float') + '<div class="title" dir="auto">' + esc(G0.title) + '</div><p style="font-size:clamp(20px,2.4vw,32px);margin:0;opacity:.9">Get your cards ready!</p><div class="classes">' + G0.classes.map(function (c, i) { return '<span style="animation-delay:' + (i * 0.08) + 's"><i class="dot" style="background:' + esc(c.color) + '"></i><bdi>' + esc(c.name) + '</bdi> · ' + c.n + '</span>'; }).join('') + '</div>' + prizeLine(G0) + '<div class="banner">Lechatchila Ariber!</div>' + A.moshiach('m-screen') + '</div>';
           if (G0.phase === 'board') return board(G0);
           if (G0.phase === 'end') return finale(G0);
+          if (G0.phase === 'video') return '<div class="lobby"><div class="title">🎬</div><p style="font-size:clamp(22px,2.6vw,36px);margin:0">Watch carefully — question ' + (G0.q + 1) + ' is next</p></div>';
           var last = G0.phase === 'reveal' && G0.last && G0.last.q === G0.q ? G0.last : null;
           if (last) {
             var tbBan = Q.tb ? '<div class="banner tbban">' + ((last.tbWin || []).length ? '⚖ ' + last.tbWin.map(function (id) { return A.bdi(cls(G0, id).name); }).join(' & ') + (last.tbWin.length > 1 ? ' win' : ' wins') + ' the tiebreak!' : 'Still tied!') + '</div>' : '';
@@ -943,7 +986,7 @@
           var k = G0 ? G0.id + ':' + G0.q + ':' + G0.phase : 'none';
           if (phaseKey !== null && k !== phaseKey) { var oh = document.getElementById('hot'); if (oh) oh.remove(); clearTimeout(hotT); }
           if (phaseKey !== null && k !== phaseKey && G0 && G0.phase === 'reveal' && G0.last && G0.last.q === G0.q && G0.last.hot) hotT = setTimeout(function () { showHot(g()); }, 1700);
-          if (window.Music) Music.scene(A.S.say ? null : !G0 ? 'welcome' : ({ lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2, G0 ? G0.q || 0 : 0);
+          if (window.Music) Music.scene(A.S.say ? null : !G0 ? 'welcome' : (G0.phase === 'video' ? null : { lobby: 'lobby', open: 'question', closed: 'question', reveal: 'reveal', board: 'board', end: 'end' }[G0.phase] || 'welcome'), 2, G0 ? G0.q || 0 : 0);
           if (phaseKey !== null && k !== phaseKey && G0) {
             Snd.play({ open: 'open', closed: 'close', reveal: 'reveal', board: 'board', end: 'fanfare', lobby: 'open' }[G0.phase]);
           }
@@ -990,9 +1033,66 @@
           })();
           ov.onclick = function () { ov.remove(); };
         }
+        /* ---- the video before a question: its own layer, so redraws never restart it ---- */
+        var vidKey = null, vidBox = null, vidYT = null, vidEl = null, vidCmdAt = 0;
+        function syncVideo(G0) {
+          var on = !!(G0 && G0.status === 'live' && G0.phase === 'video' && A.cur === 'screen'), Q = on ? G0.questions[G0.q] : null, k = on && A.Video && A.Video.has(Q) ? G0.id + ':' + G0.q : null;
+          if (k !== vidKey) { closeVideo(); vidKey = k; if (k) openVideo(G0, Q); }
+          if (k && G0.videoCmd && G0.videoCmd.at > vidCmdAt) { vidCmdAt = G0.videoCmd.at; videoDo(G0.videoCmd.c); }
+        }
+        function openVideo(G0, Q) {
+          var V = Q.video, can = A.can ? A.can('host') : A.owner;
+          vidCmdAt = (G0.videoCmd && G0.videoCmd.at) || Date.now();
+          vidBox = document.createElement('div'); vidBox.className = 'vidlayer';
+          vidBox.innerHTML = '<div class="vidtop"><span>🎬 Watch carefully</span><b>Question ' + (G0.q + 1) + ' is next</b></div><div class="vidframe"><div class="vidp"><p class="vmsg">Loading the video…</p></div></div>' +
+            (can ? '<div class="vidctl"><button type="button" data-vp>⏯ Play / pause</button><button type="button" data-vr>↺ Replay</button><button type="button" class="go" data-vg>Start the question ▶</button></div>' : '');
+          document.body.appendChild(vidBox);
+          var holder = vidBox.querySelector('.vidp');
+          if (can) {
+            vidBox.querySelector('[data-vp]').onclick = function () { videoDo('play'); };
+            vidBox.querySelector('[data-vr]').onclick = function () { videoDo('replay'); };
+            vidBox.querySelector('[data-vg]').onclick = function () { A.run(this, H.openNow); };
+          }
+          if (V.yt) {
+            Stream.ytApi().then(function () {
+              if (!vidBox) return; var d = document.createElement('div'); holder.innerHTML = ''; holder.appendChild(d);
+              vidYT = new YT.Player(d, { width: '100%', height: '100%', videoId: V.yt,
+                playerVars: Object.assign({ autoplay: 1, playsinline: 1, rel: 0, controls: 1, start: Math.floor(+V.start || 0) }, V.end ? { end: Math.floor(+V.end) } : {}),
+                events: { onReady: function (e) { try { e.target.setVolume(100); e.target.playVideo(); } catch (er) { } }, onStateChange: function (e) { if (e.data === 0) videoEnded(); } } });
+            }, function () { holder.innerHTML = '<p class="vmsg">YouTube didn’t load. Check the internet, or press “Start the question”.</p>'; });
+          } else {
+            A.Video.url(V.file).then(function (u) {
+              if (!vidBox) return;
+              vidEl = document.createElement('video'); vidEl.src = u; vidEl.playsInline = true; vidEl.controls = true; vidEl.autoplay = true; vidEl.onended = videoEnded;
+              holder.innerHTML = ''; holder.appendChild(vidEl); vidEl.play().catch(function () { });
+            }, function (e) { holder.innerHTML = '<p class="vmsg">' + esc(e.message || 'The video didn’t load.') + '</p>'; });
+          }
+        }
+        function videoDo(c) {
+          try {
+            if (vidYT && vidYT.getPlayerState) {
+              var st = vidYT.getPlayerState(), V = (g().questions[g().q] || {}).video || {};
+              if (c === 'replay') { vidYT.seekTo(+V.start || 0, true); vidYT.playVideo(); } else if (c === 'pause' || (c === 'play' && st === 1)) vidYT.pauseVideo(); else vidYT.playVideo();
+            } else if (vidEl) {
+              if (c === 'replay') { vidEl.currentTime = 0; vidEl.play(); } else if (c === 'pause' || (c === 'play' && !vidEl.paused)) vidEl.pause(); else vidEl.play();
+            }
+          } catch (e) { }
+          if (vidBox) vidBox.classList.remove('ended');
+        }
+        function videoEnded() {
+          var G0 = g(); if (!vidBox || !G0 || G0.phase !== 'video') return;
+          vidBox.classList.add('ended');
+          if (auto(G0) && !G0.paused && (A.can ? A.can('host') : A.owner)) setTimeout(function () { var G1 = g(); if (G1 && G1.phase === 'video' && G1.q === G0.q) H.openNow(); }, 1500);
+        }
+        function closeVideo() {
+          try { if (vidYT && vidYT.destroy) vidYT.destroy(); } catch (e) { }
+          vidYT = null; if (vidEl) { try { vidEl.pause(); } catch (e) { } vidEl = null; }
+          if (vidBox) vidBox.remove(); vidBox = null;
+        }
+        A.closeVideoLayer = function () { closeVideo(); vidKey = null; };
         function onChange() {
           if (A.cur !== 'screen') return;
-          var G0 = g();
+          var G0 = g(); syncVideo(G0);
           var mergedN = G0 && (G0.phase === 'open' || G0.phase === 'closed') ? Object.keys(A.merged()).filter(function (c) { return G0.roster && G0.roster[c]; }).length : null;
           var key = G0 ? [G0.id, G0.phase, G0.q, G0.status, JSON.stringify(G0.totals), (G0.log || []).length, G0.timerEnd + '/' + (G0.paused ? 'p' : '') + (A.autoOf(G0) ? 'a' : ''), G0.phase === 'open' || G0.phase === 'closed' ? JSON.stringify(A.merged()) : ''].join('|') : 'none';
           sounds(G0);
@@ -1011,7 +1111,7 @@
           toasts(); pickShow();
         }
         var G2 = g(); lastPick = G2 && G2.pick ? G2.pick.t : 0;
-        draw(); toasts(); pickShow(); sounds(g());
+        draw(); toasts(); pickShow(); sounds(g()); syncVideo(g());
         var G1 = g(); lastCount = G1 && (G1.phase === 'open' || G1.phase === 'closed') ? Object.keys(A.merged()).length : null;
         tick = setInterval(stimer, 250);
         ['game', 'scans', 'settings', 'live', 'results'].forEach(function (k) { subs.push(A.on(k, onChange)); });
@@ -1019,7 +1119,7 @@
         subs.push(A.on('say', function () { if (A.sayProjector) A.sayProjector(); onChange(); })); if (A.sayProjector) A.sayProjector();
         document.addEventListener('keydown', keys);
       },
-      leave: function () { if (window.Music) Music.scene(null); offAll(subs); clearInterval(tick); if (root) root.remove(); root = null; document.removeEventListener('keydown', keys); $$('.confetti,.pick,.hot').forEach(function (c) { c.remove(); }); clearTimeout(hotT); if (A.sayProjector) A.sayProjector(true); }
+      leave: function () { if (window.Music) Music.scene(null); if (A.closeVideoLayer) A.closeVideoLayer(); offAll(subs); clearInterval(tick); if (root) root.remove(); root = null; document.removeEventListener('keydown', keys); $$('.confetti,.pick,.hot').forEach(function (c) { c.remove(); }); clearTimeout(hotT); if (A.sayProjector) A.sayProjector(true); }
     };
     function keys(e) {
       if (e.target.closest('input,textarea,select')) return;

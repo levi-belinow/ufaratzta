@@ -349,8 +349,9 @@
             var r = document.createElement('div'); r.className = 'item qrow';
             var n = (z.questions || []).length, tot = (z.questions || []).reduce(function (s, q) { return s + (q.mode === 'none' || q.kind === 'survey' ? 0 : (+q.points || 0) * (q.double ? 2 : 1)); }, 0);
             r.innerHTML = '<span class="Llang' + (z.lang === 'en' ? '' : ' he') + '" style="font-size:18px">' + (z.lang === 'en' ? 'E' : 'ע') + '</span><div class="grow"><b dir="auto">' + esc(z.title || 'Untitled quiz') + '</b><div class="small muted">' + n + ' questions · up to ' + tot + ' points · ' + ((z.tiebreak || []).length ? '⚖ ' + z.tiebreak.length + ' tiebreak' : '<span style="color:#B45309">no tiebreak questions</span>') + '</div></div>' +
-              '<button class="btn sm" data-e>Edit</button><button class="btn sm ghost" data-d>Copy</button><button class="x" data-x aria-label="Delete quiz">✕</button>';
+              '<button class="btn sm" data-e>Edit</button><button class="btn sm ghost" data-d>Copy</button><button class="btn sm ghost" data-dl title="Download this quiz as a file" aria-label="Download quiz">⬇</button><button class="x" data-x aria-label="Delete quiz">✕</button>';
             r.querySelector('[data-e]').onclick = function () { openEditor(z); };
+            r.querySelector('[data-dl]').onclick = function () { A.downloadQuiz(z); };
             r.querySelector('.grow').onclick = function () { openEditor(z); };
             r.querySelector('[data-d]').onclick = function () { var c = A.clone(z); delete c.id; c.title = (c.title || '') + ' (copy)'; c.updated = Date.now(); A.save('quizzes/' + A.newId(), c); };
             r.querySelector('[data-x]').onclick = function () { A.confirm('Delete “' + (z.title || 'Untitled quiz') + '”?', 'Delete', function () { A.save('quizzes/' + z.id, null, 'delete'); }); };
@@ -358,9 +359,9 @@
           });
           $('#newQ', el).onclick = function () { var id = A.newId(), z = { title: '', lang: 'he', updated: Date.now(), questions: [newQuestion('he')] }; A.save('quizzes/' + id, z); z.id = id; openEditor(z); };
           $('#impQ', el).onclick = function () {
-            A.importQuestions(function (qs0, title) {
+            A.importQuestions(function (qs0, title, meta) {
               var sp = A.splitTb(qs0), qs = sp.main;
-              var id = A.newId(), z = { title: title, lang: qs.some(function (q) { return q.lang === 'en'; }) && !qs.some(function (q) { return q.lang === 'he'; }) ? 'en' : 'he', updated: Date.now(), questions: qs, tiebreak: sp.tb };
+              var id = A.newId(), z = A.quizFromImport(title, qs, sp.tb, meta);
               A.save('quizzes/' + id, z).then(function () { A.note(qs.length + ' questions imported'); z.id = id; openEditor(z); });
             });
           };
@@ -371,7 +372,7 @@
         function openEditor(z) { editing = z.id; draft = A.clone(z); draft.tiebreak = draft.tiebreak || []; tab = A.pendingTab || 'questions'; A.pendingTab = null; dirty = false; drawEditor(); }
         function drawEditor() {
           var z = draft;
-          el.innerHTML = '<div class="spread"><button class="btn sm ghost" id="back">← All quizzes</button><span class="rowx"><span class="small muted" id="savedMsg">Saves as you type</span><button class="btn sm gold" id="playQ">▶ Start a game with this quiz</button></span></div>' +
+          el.innerHTML = '<div class="spread"><button class="btn sm ghost" id="back">← All quizzes</button><span class="rowx"><span class="small muted" id="savedMsg">Saves as you type</span><button class="btn sm ghost" id="dlQ" title="Download this quiz as a file">⬇ Download</button><button class="btn sm gold" id="playQ">▶ Start a game with this quiz</button></span></div>' +
             '<div class="panel" style="margin-top:12px"><div class="f2"><div style="grid-column:span 2"><label for="qt">Quiz title</label><input id="qt" dir="auto" value="' + esc(z.title) + '" placeholder="Parshas Shemos quiz"></div>' +
             '<div><label>New questions in</label><div class="seg" id="ql"><button data-l="he"' + (z.lang !== 'en' ? ' class="on"' : '') + '>עברית</button><button data-l="en"' + (z.lang === 'en' ? ' class="on"' : '') + '>English</button></div></div></div>' +
             '<div class="rowx" style="margin-top:12px"><span class="small muted">All questions:</span><input id="allPts" type="number" min="0" style="width:110px" placeholder="points"><select id="allMode" style="width:auto">' + MODES.map(function (m) { return '<option value="' + m[0] + '">' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm ghost" id="applyAll">Apply to all</button></div>' +
@@ -381,6 +382,7 @@
             '<div id="qs" style="margin-top:12px"></div>' +
             '<div class="rowx" style="margin-top:16px"><button class="btn" id="addQ">' + (tab === 'tiebreak' ? 'Add tiebreak question' : 'Add question') + '</button><button class="btn ghost" id="paste">Paste questions</button><button class="btn ghost" id="impQ2">Import from a file</button></div>';
           $('#back', el).onclick = function () { flush(); drawList(); };
+          $('#dlQ', el).onclick = function () { A.downloadQuiz(draft); };
           $('#playQ', el).onclick = function () {
             flush();
             if (!(draft.questions || []).some(function (q) { return q.text || A.qChoices(q).some(Boolean); })) { A.note('Add a question first.'); return; }
@@ -429,7 +431,12 @@
             '<div class="seg" data-lang><button data-v="he"' + (he ? ' class="on"' : '') + '>עב</button><button data-v="en"' + (!he ? ' class="on"' : '') + '>EN</button></div>' +
             '<span style="flex:1"></span><button class="x" data-up aria-label="Move up">↑</button><button class="x" data-dn aria-label="Move down">↓</button><button class="x" data-dup aria-label="Duplicate">⧉</button><button class="x" data-del aria-label="Delete question">✕</button></div>' +
             '<textarea data-text dir="' + (he ? 'rtl' : 'ltr') + '" style="font-size:19px;font-weight:700;font-family:' + esc(qfont(q)) + '" placeholder="' + (he ? 'כתבו את השאלה כאן' : 'Type the question') + '">' + esc(q.text) + '</textarea>' +
-            (q.img ? '<div class="qimg"><img data-img="' + esc(q.img) + '" alt="Question picture"><button class="x" data-rmimg aria-label="Remove picture">✕</button></div>' : '<div style="margin-top:8px"><button class="btn sm ghost" data-addimg>Add a picture</button><input type="file" accept="image/*" data-file hidden></div>') +
+            (q.img ? '<div class="qimg"><img data-img="' + esc(q.img) + '" alt="Question picture"><button class="x" data-rmimg aria-label="Remove picture">✕</button></div>' : '') +
+            (A.Video && A.Video.has(q) ? '<div class="qvid"><span class="qvi">🎬</span><div class="grow"><b>Video before the question</b><div class="small muted">' + esc(A.Video.label(q.video)) + '</div></div>' + (q.video.yt ? '<label class="small">Start at <input type="number" min="0" step="1" data-vstart value="' + (+q.video.start || 0) + '"> sec</label><label class="small">Stop at <input type="number" min="0" step="1" data-vend value="' + (+q.video.end || '') + '" placeholder="end"> sec</label>' : '') + '<button class="x" data-rmvid aria-label="Remove video">✕</button></div>' : '') +
+            '<div class="rowx" style="margin-top:8px">' + (q.img ? '' : '<button class="btn sm ghost" data-addimg>🖼️ Add a picture</button><input type="file" accept="image/*" data-file hidden>') +
+              (A.Video && !A.Video.has(q) ? '<button class="btn sm ghost" data-addvid>🎬 Add a video</button><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" data-vfile hidden>' : '') + '</div>' +
+            '<div class="qvidadd" data-vbox hidden><b>🎬 A video the kids watch before this question</b><span class="small muted">Paste a YouTube link (any length) — or upload a short video file (up to ' + (A.Video ? A.Video.MAXMB : 60) + ' MB).</span>' +
+              '<div class="rowx"><input type="url" data-vurl placeholder="https://www.youtube.com/watch?v=…" style="flex:1;min-width:200px"><button class="btn sm" data-vlink>Use this link</button><button class="btn sm ghost" data-vup>Upload a file</button></div><p class="small muted" data-vmsg style="margin:0"></p></div>' +
             '<div class="choices" dir="' + (he ? 'rtl' : 'ltr') + '" style="font-family:' + esc(qfont(q)) + '">' + ch.map(function (c, j) {
               var on = (q.correct || []).indexOf(j) >= 0;
               return '<div class="choice">' + A.Lb(j, ' style="font-size:20px"') + '' +
@@ -467,6 +474,14 @@
             else if (b.hasAttribute('data-del')) { L().splice(i, 1); persist(); drawQs(); }
             else if (b.hasAttribute('data-addimg')) { d.querySelector('[data-file]').click(); }
             else if (b.hasAttribute('data-rmimg')) { q.img = null; persist(); re(); }
+            else if (b.hasAttribute('data-addvid')) { var vb = d.querySelector('[data-vbox]'); vb.hidden = !vb.hidden; if (!vb.hidden) d.querySelector('[data-vurl]').focus(); }
+            else if (b.hasAttribute('data-rmvid')) { q.video = null; persist(); re(); }
+            else if (b.hasAttribute('data-vup')) { d.querySelector('[data-vfile]').click(); }
+            else if (b.hasAttribute('data-vlink')) {
+              var v = A.Video.parseYT(d.querySelector('[data-vurl]').value);
+              if (!v) { d.querySelector('[data-vmsg]').textContent = 'That isn’t a YouTube link. Copy it from the video’s Share button.'; return; }
+              q.video = v; persist(); re();
+            }
           });
           d.addEventListener('input', function (e) {
             var t = e.target;
@@ -476,11 +491,18 @@
             else if (t.hasAttribute('data-thr')) q.thr = Math.min(100, Math.max(1, +t.value || 80));
             else if (t.hasAttribute('data-pen')) q.penalty = Math.max(0, +t.value || 0);
             else if (t.hasAttribute('data-timer')) q.timer = Math.min(600, Math.max(0, +t.value || 0));
+            else if (t.hasAttribute('data-vend') && q.video) { q.video.end = Math.max(0, Math.round(+t.value || 0)) || 0; }
+            else if (t.hasAttribute('data-vstart') && q.video) { q.video.start = Math.max(0, Math.round(+t.value || 0)) || 0; }
             var ex = d.querySelector('[data-explain]'); if (ex) ex.innerHTML = explain(q);
             persist();
           });
           d.addEventListener('change', function (e) {
             if (e.target.hasAttribute('data-mode')) { q.mode = e.target.value; persist(); re(); }
+            if (e.target.hasAttribute('data-vfile') && e.target.files[0]) {
+              var msg = d.querySelector('[data-vmsg]'); d.querySelector('[data-vbox]').hidden = false; msg.textContent = 'Saving the video…';
+              A.Video.save(e.target.files[0], function (p) { msg.textContent = 'Saving the video… ' + Math.round(p * 100) + '%'; })
+                .then(function (v) { q.video = v; persist(); re(); A.note('Video added'); }, function (er) { msg.textContent = er.message || 'That video couldn’t be saved.'; });
+            }
             if (e.target.hasAttribute('data-file') && e.target.files[0]) {
               A.note('Adding the picture…');
               A.saveImage(e.target.files[0]).then(function (id) { q.img = id; persist(); re(); }, function () { A.note('That file isn’t a picture we can use.'); });
