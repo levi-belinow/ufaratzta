@@ -15,6 +15,7 @@
     return v ? (v === 'w' ? 'wrong' : 'out') : null;
   }
   A.outClass = outClass; A.outStud = outStud; A.dqMode = dqMode;
+  A.rankedClasses = function (G0) { return ranked(G0); };
   // class % scoring: the class gets its share of the question's points — a 10-point question: 25% correct → 2.5, 100% → 10 (one decimal)
   function r1(x) { return Math.round((+x || 0) * 10) / 10; }
   function pctPts(ok, n, P) { return n ? r1(P * ok / n) : 0; }
@@ -284,7 +285,7 @@
      One device runs it (the one that started or continued the game); another takes over if it's gone for a few seconds. */
   var acted = '', allSince = 0;
   setInterval(function () {
-    var G0 = g(); if (!A.owner || !G0 || G0.status !== 'live' || G0.paused || H._busy) return;
+    var G0 = g(); if (!A.can('host') || !G0 || G0.status !== 'live' || G0.paused || H._busy) return;
     var now = Date.now(), mine = !G0.autoDev || G0.autoDev === A.dev, key = G0.id + ':' + G0.q + ':' + G0.phase;
     function act(fn, at) {
       if (!mine && now < at + 4000) return;                       // the main device will do it
@@ -428,7 +429,7 @@
   A.phaseName = function (p) { return { lobby: 'Getting ready', video: '🎬 Video', open: 'Scanning open', closed: 'Round finished', reveal: 'Answer shown', board: 'Leaderboard', end: 'Game over' }[p] || p; };
   A.run = function (btn, fn) {
     if (btn) btn.disabled = true;
-    return Promise.resolve().then(fn).catch(function (e) { console.error(e); A.note('That didn’t work — try again.'); }).finally(function () { if (btn) btn.disabled = false; });
+    return Promise.resolve().then(fn).catch(function (e) { console.error(e); A.note(e && e.code === 'permission-denied' && A.crew ? 'Your ' + A.CREW[A.crew].name + ' link was turned off. Ask the principal for a new one.' : 'That didn’t work — try again.', 4500); }).finally(function () { if (btn) btn.disabled = false; });
   };
 
   /* disqualify: the buttons for a class or a student */
@@ -524,12 +525,16 @@
             '</label><button type="button" class="btn sm ghost" data-edit="' + esc(z.id) + '">Edit</button></div>';
         }
         function drawStart() {
+          if (!A.owner) {   // the Director: the principal starts the game, then its controls show here
+            el.innerHTML = '<div class="hero"><div><h1>🖥️ You’re the Director</h1><p>When the principal starts a game, its controls show up here by themselves. Open the projector screen on the computer that’s connected to the projector.</p><div class="rowx"><a class="btn gold" href="#screen">Open the projector screen</a></div></div></div>';
+            return;
+          }
           saveForm();
           var qz = A.S.quizzes.slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }), cl = A.S.classes;
           if (A.pendingQuiz) { selQ = A.pendingQuiz; A.pendingQuiz = null; }
           if (!qz.some(function (z) { return z.id === selQ; })) selQ = qz.length ? qz[0].id : null;
           var off = form ? form.off : [];
-          el.innerHTML = '<div class="spread"><h1>Start a new game</h1><button type="button" class="btn ghost" id="invite">👥 Invite people to scan</button></div>' +
+          el.innerHTML = '<div class="spread"><h1>Start a new game</h1><button type="button" class="btn ghost" id="invite">👥 Game crew & scanners</button></div>' + (A.crewLine ? A.crewLine() : '') +
             (cl.some(function (c) { return (c.students || []).length; }) ? '<div class="quickbar"><span><b>In a hurry?</b> Every class plays with your usual settings — just pick the quiz.</span><button type="button" class="btn gold" id="quickPlay">⚡ Quick game</button></div>' : '') +
             '<div class="startgrid"><div class="stack">' +
             // step 1 — the quiz
@@ -559,7 +564,8 @@
             });
           };
           $('#qNew', el).onclick = function () { A.newQuiz(); };
-          $('#invite', el).onclick = A.invite;
+          $('#invite', el).onclick = function () { if (A.crewDialog) A.crewDialog(); else A.invite(); };
+          if (A.bindCrewLine) A.bindCrewLine(el);
           if ($('#quickPlay', el)) $('#quickPlay', el).onclick = A.quickGame;
           if ($('#qSample', el)) $('#qSample', el).onclick = function () { var id = A.newId(); saveForm(); selQ = id; A.save('quizzes/' + id, A.sampleQuiz()).then(drawStart); };
           if ($('#cImp', el)) $('#cImp', el).onclick = A.importStudents;
@@ -618,6 +624,7 @@
           el.innerHTML = '<div class="hero"><div><h1>Mazal tov' + (top ? ', <span dir="auto">' + esc(top.name) + '</span>' : '') + '!</h1><p>' + esc(G0.title) + ' is over. The final standings are on the screen.</p><div class="rowx"><button class="btn gold" id="newG">New game</button><a class="btn ghost" href="#reports" id="rep" style="background:rgba(255,255,255,.15);color:#fff;box-shadow:none">See the report</a></div></div></div>' +
             A.awardsPanel(G0);
           A.bindAwards(el, G0);
+          if (!A.owner) { $('#newG', el).remove(); $('#rep', el).remove(); return; }
           $('#newG', el).onclick = function () { A.run(this, H.leave); };
           $('#rep', el).onclick = function () { A.reportGame = G0.id; };
         }
@@ -630,7 +637,7 @@
           var total = Object.keys(roster).length, scanners = new Set(A.G.scans.map(function (s) { return s.by + s.dev; })).size;
           var showQ = G0.phase !== 'lobby';
           el.innerHTML =
-            '<div class="spread lhead"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><button class="btn sm ghost lmore" id="lmore" aria-label="More game options">⋯</button><div class="rowx lhacts"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm ghost" id="inv2">👥 Invite scanners</button><button class="btn sm gold" id="newG2">＋ New game</button></div></div>' +
+            '<div class="spread lhead"><div><span class="pill live">Live</span> <b dir="auto" style="font-size:18px">' + esc(G0.title) + '</b></div><button class="btn sm ghost lmore" id="lmore" aria-label="More game options">⋯</button><div class="rowx lhacts"><a class="btn sm ghost" href="#screen">Open screen</a><a class="btn sm ghost" href="#scan">Open scanner</a><button class="btn sm ghost" id="endG">End game</button><button class="btn sm ghost" id="inv2">👥 Crew & scanners</button>' + (A.owner ? '<button class="btn sm gold" id="newG2">＋ New game</button>' : '') + '</div></div>' +
             '<div class="two" style="margin-top:14px"><div class="stack">' +
             '<div class="panel white"><div class="spread"><span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + A.phaseName(G0.phase) + '</span><span class="muted">' + (Q.tb ? '⚖ Tiebreak for ' + PLACE[(Q.tbPlace || 1) - 1] + ' place — only ' + tbClassNames(G0, Q).map(A.bdi).join(' & ') + ' count' : 'Question ' + (G0.q + 1) + ' of ' + nMain(G0)) + '</span><span class="timer" id="tmr" hidden></span></div>' +
             (showQ ? '<p class="qtext ' + (Q.lang !== 'en' ? 'heb' : '') + '" dir="' + (Q.lang !== 'en' ? 'rtl' : 'ltr') + '" style="font-size:26px;color:var(--ink);margin:14px 0">' + esc(Q.text) + '</p>' +
@@ -644,7 +651,7 @@
             (showQ ? '<div class="panel"><div class="spread"><h3 style="margin:0">Answers in: ' + answered + ' of ' + total + '</h3>' + (done ? '' : '<span class="small muted">' + scanners + ' scanner' + (scanners === 1 ? '' : 's') + ' this round</span>') + '</div><div class="stack" style="margin-top:10px">' +
               G0.classes.map(function (c) { var pct = c.n ? Math.round(perC[c.id] * 100 / c.n) : 0; return '<div><div class="spread small"><span><span class="dot" style="background:' + esc(c.color) + '"></span> <span dir="auto">' + esc(c.name) + '</span></span><span>' + perC[c.id] + ' / ' + c.n + '</span></div><div class="bar"><i style="width:' + pct + '%;background:' + esc(c.color) + '"></i></div></div>'; }).join('') + '</div></div>' + whoPanel(G0, done) : '') +
             '</div><div class="stack">' +
-            '<div class="panel"><div class="spread"><h3 style="margin:0">Scoreboard</h3><span class="small muted">Tap a class to give or take points, or to disqualify it</span></div><div class="list" style="margin-top:10px">' +
+            '<div class="panel"><div class="spread"><h3 style="margin:0">Scoreboard</h3><span class="small muted">' + (A.can('ref') ? 'Tap a class to give or take points, or to disqualify it' : 'The Mashgiach gives and takes points') + '</span></div><div class="list" style="margin-top:10px">' +
             ranked(G0).map(function (c, i) { return '<button class="team" data-c="' + esc(c.id) + '" style="border:0;cursor:pointer;text-align:start;color:inherit;font:inherit"><span class="rk muted">' + (i + 1) + '</span><span><span class="dot" style="background:' + esc(c.color) + '"></span> <b dir="auto">' + esc(c.name) + '</b>' + (outClass(G0, c.id, G0.q) ? ' <span class="dqtag">⛔ ' + (outClass(G0, c.id) ? 'Out of the game' : 'Out this question') + '</span>' : '') + '</span><span class="pts">' + (G0.totals[c.id] || 0) + '</span><span class="chip plus" style="min-height:32px;padding:4px 10px">±</span></button>'; }).join('') + '</div></div>' +
             (A.musicStyles ? '<div class="panel"><div class="spread"><h3 style="margin:0">🎵 Music</h3><button class="btn sm ghost" id="lmusic">More</button></div><div style="margin-top:10px">' + A.musicStyles(true) + '</div></div>' : '') +
             '<div class="panel"><div class="spread"><h3 style="margin:0">Bonuses & behaviour</h3>' + ((G0.log || []).length ? '<button class="btn sm ghost red" id="clrB">🧹 Clear all</button>' : '') + '</div><div class="list log" style="margin-top:10px">' + ((G0.log || []).slice().reverse().slice(0, 40).map(function (e) {
@@ -659,23 +666,24 @@
           if ($('#abMode', el)) $('#abMode', el).onclick = function () { A.run(this, function () { return H.setAuto(!auto(G0)); }); };
           var wd = $('#who', el); if (wd) wd.addEventListener('toggle', function () { whoOpen = wd.open; });
           if (A.bindMusicStyles) A.bindMusicStyles(el); if ($('#lmusic', el)) $('#lmusic', el).onclick = function () { A.musicDialog(); };
-          $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = A.invite;
+          if ($('#newG2', el)) $('#newG2', el).onclick = A.newGame; $('#inv2', el).onclick = function () { A.owner && A.crewDialog ? A.crewDialog() : A.invite(); };
           $('#lmore', el).onclick = function () {   // phones: the same buttons, in a sheet from the bottom
             var sh = document.createElement('div'); sh.className = 'sheet';
             sh.innerHTML = '<div class="sheetbox"><span class="grab" aria-hidden="true"></span><div class="lsheet">' +
-              '<a href="#screen">🖥️ <b>Open the projector screen</b></a><a href="#scan">📷 <b>Open the scanner</b></a><button data-l="inv">👥 <b>Invite people to scan</b></button>' + ((G0.log || []).length ? '<button data-l="clr">🧹 <b>Clear all bonuses</b></button>' : '') + '<button data-l="new">＋ <b>Start a new game</b></button><button data-l="end" class="red">■ <b>End this game</b></button></div></div>';
+              '<a href="#screen">🖥️ <b>Open the projector screen</b></a><a href="#scan">📷 <b>Open the scanner</b></a><button data-l="inv">👥 <b>' + (A.owner ? 'Game crew & scanners' : 'Invite people to scan') + '</b></button>' + ((G0.log || []).length && A.can('ref') ? '<button data-l="clr">🧹 <b>Clear all bonuses</b></button>' : '') + '<button data-l="new">＋ <b>Start a new game</b></button><button data-l="end" class="red">■ <b>End this game</b></button></div></div>';
             function close() { sh.classList.add('out'); setTimeout(function () { sh.remove(); }, 180); }
             sh.onclick = function (e) {
               var b = e.target.closest('[data-l]'); if (e.target === sh || e.target.closest('a')) return close(); if (!b) return; close();
-              if (b.dataset.l === 'inv') A.invite(); else if (b.dataset.l === 'clr') clearBonuses(); else if (b.dataset.l === 'new') A.newGame(); else A.confirm('End the game now?', 'End game', function () { H.end(); });
+              if (b.dataset.l === 'inv') { if (A.owner && A.crewDialog) A.crewDialog(); else A.invite(); } else if (b.dataset.l === 'clr') clearBonuses(); else if (b.dataset.l === 'new') A.newGame(); else A.confirm('End the game now?', 'End game', function () { H.end(); });
             };
             document.body.appendChild(sh);
           };
           $('#endG', el).onclick = function () { A.confirm('End the game now?', 'End game', function () { H.end(); }); };
-          $$('[data-c]', el).forEach(function (b) { b.onclick = function () { A.pointsDialog(b.dataset.c); }; });
-          $$('[data-undo]', el).forEach(function (b) { b.onclick = function () { H.undo(b.dataset.undo); }; });
-          if ($('#clrB', el)) $('#clrB', el).onclick = clearBonuses;
-          $$('[data-dqs]', el).forEach(function (b) { b.onclick = function () { A.dqStudent(b.dataset.dqs); }; });
+          var ref = A.can('ref');
+          $$('[data-c]', el).forEach(function (b) { b.onclick = function () { if (ref) A.pointsDialog(b.dataset.c); else A.note('Points and disqualifying are the Mashgiach’s job.'); }; });
+          $$('[data-undo]', el).forEach(function (b) { if (!ref) b.remove(); else b.onclick = function () { H.undo(b.dataset.undo); }; });
+          if ($('#clrB', el)) { if (!ref) $('#clrB', el).remove(); else $('#clrB', el).onclick = clearBonuses; }
+          $$('[data-dqs]', el).forEach(function (b) { b.onclick = function () { if (ref) A.dqStudent(b.dataset.dqs); }; });
           timer();
         }
         function clearBonuses() {
@@ -937,7 +945,7 @@
         }
         function controls(G0) {
           var snd = '<button class="btn sm ghost" data-snd>' + (Snd.on ? 'Sound on' : 'Sound off') + '</button>' + (window.Music && Music.has() ? '<button class="btn sm ghost" data-mus>' + (Music.cfg().on ? 'Music on' : 'Music off') + '</button>' : '');
-          if (!A.owner || !G0 || G0.status !== 'live') return '<div class="sctl">' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#' + (A.owner ? 'home' : 'scan') + '">Exit</a></div>';
+          if (!A.can('host') || !G0 || G0.status !== 'live') return '<div class="sctl">' + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#' + (A.owner ? 'home' : 'scan') + '">Exit</a></div>';
           var act = A.nextAction(G0);
           var alt = A.altAction(G0), au = auto(G0) && G0.phase !== 'lobby';
           return '<div class="sctl">' + (act ? '<button class="btn sm ' + act[2] + '" data-act>' + act[0] + '</button>' : '') + (alt ? '<button class="btn sm ghost" data-alt>' + alt[0] + '</button>' : '') + (au ? '<button class="btn sm ' + (G0.paused ? 'gold' : 'ghost') + '" data-pause>' + (G0.paused ? '▶ Continue' : '⏸ Pause') + '</button>' : '') + snd + '<button class="btn sm ghost" data-fs>Full screen</button><a class="btn sm ghost" href="#play">Controls</a></div>';
@@ -1041,7 +1049,7 @@
           if (k && G0.videoCmd && G0.videoCmd.at > vidCmdAt) { vidCmdAt = G0.videoCmd.at; videoDo(G0.videoCmd.c); }
         }
         function openVideo(G0, Q) {
-          var V = Q.video, can = A.can ? A.can('host') : A.owner;
+          var V = Q.video, can = A.can('host');
           vidCmdAt = (G0.videoCmd && G0.videoCmd.at) || Date.now();
           vidBox = document.createElement('div'); vidBox.className = 'vidlayer';
           vidBox.innerHTML = '<div class="vidtop"><span>🎬 Watch carefully</span><b>Question ' + (G0.q + 1) + ' is next</b></div><div class="vidframe"><div class="vidp"><p class="vmsg">Loading the video…</p></div></div>' +
@@ -1082,7 +1090,7 @@
         function videoEnded() {
           var G0 = g(); if (!vidBox || !G0 || G0.phase !== 'video') return;
           vidBox.classList.add('ended');
-          if (auto(G0) && !G0.paused && (A.can ? A.can('host') : A.owner)) setTimeout(function () { var G1 = g(); if (G1 && G1.phase === 'video' && G1.q === G0.q) H.openNow(); }, 1500);
+          if (auto(G0) && !G0.paused && A.can('host')) setTimeout(function () { var G1 = g(); if (G1 && G1.phase === 'video' && G1.q === G0.q) H.openNow(); }, 1500);
         }
         function closeVideo() {
           try { if (vidYT && vidYT.destroy) vidYT.destroy(); } catch (e) { }
@@ -1124,7 +1132,7 @@
     function keys(e) {
       if (e.target.closest('input,textarea,select')) return;
       if ((e.key === 'm' || e.key === 'M') && window.Music && Music.has()) { var on = Music.toggle(); var mb = document.querySelector('[data-mus]'); if (mb) mb.textContent = on ? 'Music on' : 'Music off'; A.note(on ? 'Music on' : 'Music off'); return; }
-      if (!A.owner) return;
+      if (!A.can('host')) return;
       var G0 = g(); if (!G0 || G0.status !== 'live') return;
       if (e.key === ' ' && auto(G0) && G0.phase !== 'lobby') { e.preventDefault(); A.run(null, G0.paused ? H.resume : H.pause); return; }   // automatic play: Space pauses / continues
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { var act = A.nextAction(G0); if (act) { e.preventDefault(); A.run(null, act[1]); } }

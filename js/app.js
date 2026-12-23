@@ -184,7 +184,7 @@
     p.catch(function (e) {
       console.error('save failed', path, e);
       var c = e && e.code;
-      App.note(c === 'invalid_argument' || c === 'permission-denied' ? 'Not saved: this account can’t change that.' : c === 'quota_exceeded' ? 'Not saved: storage is full. Delete old games in Reports.' : 'Not saved — check the connection and try again.', 4000);
+      App.note(c === 'permission-denied' && App.crew ? 'Your ' + App.CREW[App.crew].name + ' link was turned off. Ask the principal for a new one.' : c === 'invalid_argument' || c === 'permission-denied' ? 'Not saved: this account can’t change that.' : c === 'quota_exceeded' ? 'Not saved: storage is full. Delete old games in Reports.' : 'Not saved — check the connection and try again.', 4000);
     });
     return p;
   };
@@ -262,10 +262,11 @@
   /* ---------- routing ---------- */
   var OWNER_VIEWS = ['home', 'classes', 'quizzes', 'play', 'screen', 'scan', 'reports', 'settings', 'say'];
   var GUEST_VIEWS = ['scan', 'screen', 'home', 'say'];
+  var CREW_VIEWS = { director: ['play', 'screen', 'crew', 'scan', 'say'], mc: ['crew', 'screen', 'scan', 'say'], ref: ['crew', 'screen', 'scan', 'say'] };
   App.go = function (v) { if (location.hash !== '#' + v) location.hash = v; else route(); };
   function route() {
-    var allowed = App.owner ? OWNER_VIEWS : GUEST_VIEWS;
-    var v = (location.hash || '').replace('#', '') || (App.owner ? 'home' : 'scan');
+    var allowed = App.owner ? OWNER_VIEWS.concat(['crew']) : App.crew ? CREW_VIEWS[App.crew] : GUEST_VIEWS;
+    var v = (location.hash || '').replace('#', '') || (App.owner ? 'home' : App.crew ? allowed[0] : 'scan');
     if (allowed.indexOf(v) < 0) v = allowed[0];
     if (App.cur && App.views[App.cur] && App.views[App.cur].leave) App.views[App.cur].leave();
     App.cur = v;
@@ -287,6 +288,7 @@
   var IC = {
     home: '<path d="M3.5 11 12 4l8.5 7v8.5a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/>',
     play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+    crew: '<circle cx="12" cy="7.5" r="3.2"/><path d="M5.5 20c.7-3.8 3.3-5.8 6.5-5.8s5.8 2 6.5 5.8"/><path d="M17.5 4.5l1.2-1.2M19.8 7.6h1.6"/>',
     scan: '<path d="M4 8.5V5a1 1 0 0 1 1-1h3.5M15.5 4H19a1 1 0 0 1 1 1v3.5M20 15.5V19a1 1 0 0 1-1 1h-3.5M8.5 20H5a1 1 0 0 1-1-1v-3.5M4 12h16"/>',
     quizzes: '<rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M9.6 9.2a2.4 2.4 0 1 1 3.4 2.2c-.6.3-1 .8-1 1.5v.6M12 17v.01"/>',
     classes: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><circle cx="17" cy="9" r="2.5"/><path d="M16.6 14.4c2.3.2 3.8 1.7 4.4 4.6"/>',
@@ -297,15 +299,16 @@
     more: '<circle cx="5.5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.8" fill="currentColor" stroke="none"/>'
   };
   App.icon = function (k) { return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[k] || '') + '</svg>'; };
-  var NAMES = { home: 'Home', play: 'Play', classes: 'Classes & cards', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scanner', say: 'Pesukim & Brachos' };
-  var SHORT = { home: 'Home', play: 'Play', classes: 'Classes', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scan', say: 'Pesukim' };
+  var NAMES = { crew: 'My job', home: 'Home', play: 'Play', classes: 'Classes & cards', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scanner', say: 'Pesukim & Brachos' };
+  var SHORT = { crew: 'My job', home: 'Home', play: 'Play', classes: 'Classes', quizzes: 'Quizzes', reports: 'Reports', settings: 'Settings', screen: 'Screen', scan: 'Scan', say: 'Pesukim' };
   var MORE = [['classes', 'Students, classes and printing the cards'], ['reports', 'Results of past games'], ['settings', 'Colours, fonts, bonuses, sound'], ['screen', 'The projector view of the game'], ['say', '12 Pesukim and brachos to say together']];
-  function dockItem(v) { return '<a href="#' + v + '" data-v="' + v + '"><span class="ic">' + App.icon(v) + '</span><span class="lb">' + SHORT[v] + '</span></a>'; }
+  function dockItem(v) { return '<a href="#' + v + '" data-v="' + v + '"><span class="ic">' + App.icon(v) + '</span><span class="lb">' + (v === 'crew' && App.crew ? App.CREW[App.crew].name : SHORT[v]) + '</span></a>'; }
   function renderDock() {
     var d = $('.dock');
     if (!d) { d = document.createElement('nav'); d.className = 'dock'; d.setAttribute('aria-label', 'Sections'); document.body.appendChild(d); }
     d.innerHTML = App.owner
       ? ['home', 'play', 'scan', 'quizzes'].map(dockItem).join('') + '<button type="button" class="moreb" aria-haspopup="dialog"><span class="ic">' + App.icon('more') + '</span><span class="lb">More</span></button>'
+      : App.crew ? CREW_VIEWS[App.crew].slice(0, 4).map(dockItem).join('')
       : ['scan', 'screen', 'say'].map(dockItem).join('');
     var mb = d.querySelector('.moreb'); if (mb) mb.onclick = openMore;
     markNav(App.cur);
@@ -339,12 +342,13 @@
     if (window.Theme) Theme.apply(s);
     var tabs = App.owner
       ? [['home', 'Home'], ['play', 'Play'], ['classes', 'Classes & cards'], ['quizzes', 'Quizzes'], ['reports', 'Reports'], ['say', 'Pesukim'], ['settings', 'Settings'], ['screen', 'Screen'], ['scan', 'Scanner']]
+      : App.crew ? CREW_VIEWS[App.crew].map(function (v) { return [v, v === 'crew' ? App.CREW[App.crew].icon + ' ' + App.CREW[App.crew].name : NAMES[v]]; })
       : [['scan', 'Scanner'], ['screen', 'Screen'], ['say', 'Pesukim']];
     var hm = $('#hmusic'); if (hm) { hm.hidden = !App.owner; hm.onclick = function () { if (App.musicDialog) App.musicDialog(); }; }
     $('.tabs').innerHTML = tabs.map(function (t) { return '<a href="#' + t[0] + '"' + (App.cur === t[0] ? ' class="on"' : '') + '>' + t[1] + '</a>'; }).join('');
     renderDock();
     document.title = 'GishmaCard' + (s.school ? ' · ' + s.school : '');
-    $('#modeLine').textContent = App.local ? (App.inClaude() ? 'Saved on this device only. Open it from your Claude account to share it between phones and the projector.' : 'Saved on this device only — this site isn’t connected to its database yet.') : (App.owner ? '' : 'You can scan cards. The principal runs the game and finishes each round.');
+    $('#modeLine').textContent = App.local ? (App.inClaude() ? 'Saved on this device only. Open it from your Claude account to share it between phones and the projector.' : 'Saved on this device only — this site isn’t connected to its database yet.') : (App.owner ? '' : App.crew ? '' : 'You can scan cards. The principal runs the game and finishes each round.');
     $('#modeLine').hidden = !$('#modeLine').textContent;
   }
   App.renderHeader = renderHeader;
@@ -599,7 +603,33 @@
     else { lsSet('ufz-school', school.id); if (App.isOwnerUser) Cloud.noteOwnerEmail(school); }
     if (linkSid !== school.id) history.replaceState(null, '', location.pathname + '?s=' + encodeURIComponent(school.id) + location.hash);
     App.db = Cloud.db(school.id);
+    await joinCrew(params, school);
     return school;
+  }
+  /* ---------- the game crew: Director, MC and Mashgiach join with a link the principal shares ---------- */
+  App.CREW = {
+    director: { icon: '🖥️', name: 'Director', he: 'מנהל המשחק', does: 'Runs the projector and the whole game: questions, videos, music, timers.' },
+    mc: { icon: '🎤', name: 'MC', he: 'מנחה', does: 'Next question, back to the last one, and pausing on the leaderboard — from the phone.' },
+    ref: { icon: '⚖️', name: 'Mashgiach', he: 'משגיח', does: 'Bonus and behaviour points, taking points off, and disqualifying.' }
+  };
+  var CREW_CAPS = { director: ['host', 'flow'], mc: ['flow'], ref: ['ref'] };
+  // what this person may do in a game: host (run everything), flow (next / back / leaderboard / pause), ref (points and disqualifying)
+  App.can = function (cap) { if (App.owner) return true; var r = App.crew; return !!(r && CREW_CAPS[r] && CREW_CAPS[r].indexOf(cap) >= 0); };
+  async function joinCrew(params, school) {
+    var key = 'gc-crew-' + school.id, role = params.get('role'), k = params.get('k'), saved = null;
+    try { saved = JSON.parse(lsGet(key) || 'null'); } catch (e) { }
+    if (role && k) saved = { role: role, k: k };
+    if (role || k) history.replaceState(null, '', location.pathname + '?s=' + encodeURIComponent(school.id) + location.hash);
+    if (App.owner) { if (role && App.CREW[role]) App.crewPreview = role; return; }   // the principal opened a crew link: show what they'd see
+    if (!saved || !App.CREW[saved.role] || !saved.k) return;
+    try {
+      await App.db.doc('crewgrants/' + Cloud.user.uid).set({ role: saved.role, k: saved.k, at: Date.now(), name: (lsGet('gc-myname') || '').slice(0, 40) });
+      App.crew = saved.role; lsSet(key, JSON.stringify(saved));
+      if (role && !location.hash.replace('#', '')) history.replaceState(null, '', location.pathname + '?s=' + encodeURIComponent(school.id) + '#' + (role === 'director' ? 'play' : 'crew'));
+    } catch (e) {
+      console.warn('crew', e); lsSet(key, '');
+      App.crewLost = saved.role;   // the principal made a new link, or turned this one off
+    }
   }
   App.link = function (view) { return location.origin + location.pathname + '?s=' + encodeURIComponent(App.school ? App.school.id : '') + '#' + view; };
   App.signOut = function () { Cloud.signOut().then(function () { lsSet('ufz-school', ''); location.href = location.pathname; }); };

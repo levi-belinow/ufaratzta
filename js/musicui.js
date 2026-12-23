@@ -42,6 +42,7 @@
   }
 
   function whereText(t) {
+    if (t.where === 'bank') return '<span class="ok">🎶 From the music bank</span>';
     var st = Music.status(t.id);
     if (t.where === 'school') return '<span class="ok">✓ Saved for all your devices</span>';
     if (st && st.err) return '<span class="warn">Couldn’t save it to the school (check the internet) — it’s on this device only for now</span>';
@@ -52,12 +53,12 @@
 
   A.musicDialog = function () {
     var shared = Music.shared();
-    var draft = clone(Music.cfg()); delete draft.links;   // song links are saved right away, apart from Save
+    var draft = clone(Music.cfg()); delete draft.links; delete draft.bank;   // song links and music-bank picks are saved right away, apart from Save
     var saved = JSON.stringify(draft), cleanups = [], box = null, closeNow = null, lastSig = '';
     function dirty() { return JSON.stringify(draft) !== saved; }
     function finish() {
       cleanups.forEach(function (f) { f(); }); cleanups = [];
-      removeEventListener('gc-music-list', onList); removeEventListener('gc-music-progress', onProg);
+      removeEventListener('gc-music-list', onList); removeEventListener('gc-music-progress', onProg); removeEventListener('gc-bank', drawBank);
       Music.stop(); Music.resetVol();
     }
     function guard() {
@@ -108,6 +109,7 @@
         '<div class="mlopen"><span class="small muted">Find a song:</span><a class="chip yt" href="https://music.youtube.com" target="_blank" rel="noopener">YouTube Music ↗</a><a class="chip yt" href="https://www.youtube.com" target="_blank" rel="noopener">YouTube ↗</a><a class="chip sp" href="https://open.spotify.com" target="_blank" rel="noopener">Spotify ↗</a><a class="chip sc" href="https://soundcloud.com" target="_blank" rel="noopener">SoundCloud ↗</a></div>' +
         '<p class="small muted" id="mlmsg" style="margin:0"></p></div>' : '') +
       '<div class="list" id="mlist" style="margin-top:8px"></div>' +
+      (window.MusicBank && MusicBank.available() ? '<h3 style="margin-top:18px">🎶 Music bank <span class="small muted" style="font-weight:600">— songs every school can use</span></h3><div id="mbank" class="mbank"><p class="small muted">Loading…</p></div>' : '') +
       '<h3 style="margin-top:18px">What plays when <span class="small muted" style="font-weight:600">— mix and match</span></h3><div class="stack" id="mslots"></div>' +
       '<div class="msavebar rowx" id="mfoot"></div>', function (b, close) {
       box = b; closeNow = close;
@@ -130,9 +132,54 @@
         $('#mladd', box).onclick = addLink; $('#mlurl', box).onkeydown = function (ev) { if (ev.key === 'Enter') addLink(); };
       }
       addEventListener('gc-music-list', onList); addEventListener('gc-music-progress', onProg);
+      if ($('#mbank', box)) { addEventListener('gc-bank', drawBank); drawBank(); }
       footer(); draw();
     }, guard);
 
+    /* the music bank: every school can pick from it; the site admin fills it */
+    var bankMsg = '';
+    function drawBank() {
+      var el = box && $('#mbank', box); if (!el) return;
+      var L = MusicBank.list(), adm = MusicBank.canEdit();
+      if (!L) { el.innerHTML = '<p class="small muted">Loading…</p>'; return; }
+      el.innerHTML = (L.length ? '<div class="list">' + L.map(function (it) {
+        var lk = it.kind === 'link', src = lk && window.Stream ? Stream.kindOf(it.link) : '', have = Music.hasBank(it);
+        return '<div class="item"><span class="mic' + (lk ? ' lk ' + src : '') + '" aria-hidden="true">' + (lk ? (src === 'yt' ? '▶' : src === 'sp' ? '●' : '☁') : '🎶') + '</span><div class="grow"><b dir="auto">' + esc(it.name) + '</b><div class="small muted">' + (lk ? 'From ' + Stream.name(it.link) : it.duration ? mmss(it.duration) : 'Song') + '</div></div>' +
+          '<button class="btn sm ghost" data-bpl="' + esc(it.id) + '" aria-label="Listen">▶</button>' +
+          (have ? '<span class="pill" style="background:rgba(16,185,129,.15);color:#047857">✓ In your songs</span>' : '<button class="btn sm" data-buse="' + esc(it.id) + '">＋ Use</button>') +
+          (adm ? '<button class="x" data-bdel="' + esc(it.id) + '" aria-label="Take out of the music bank">✕</button>' : '') + '</div>';
+      }).join('') + '</div>' : '<p class="small muted" style="margin:0">' + (adm ? 'The music bank is empty. Add the first songs below.' : 'No songs in the music bank yet.') + '</p>') +
+        (adm ? '<div class="mbadmin"><b>Site admin: add to the music bank</b><span class="small muted">Every school will see these songs. Only add music the site may share — your own recordings, free-to-use music, or links to songs on YouTube, Spotify or SoundCloud.</span>' +
+          '<div class="mlrow"><input id="mburl" type="url" placeholder="Paste a YouTube, Spotify or SoundCloud link"><button type="button" class="btn" id="mbadd">Add link</button></div>' +
+          '<div class="rowx"><button type="button" class="btn ghost" id="mbfile">Upload song files</button><input type="file" id="mbfiles" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac" multiple hidden></div><p class="small muted" id="mbmsg" style="margin:0">' + esc(bankMsg) + '</p></div>' : '');
+      $$('[data-bpl]', el).forEach(function (bt) {
+        bt.onclick = function () {
+          if (bt.dataset.on) { Music.stop(); bt.dataset.on = ''; bt.textContent = '▶'; return; }
+          var it = L.find(function (x) { return x.id === bt.dataset.bpl; }); bt.textContent = '…';
+          $$('[data-bpl]', el).forEach(function (x) { if (x !== bt) { x.dataset.on = ''; x.textContent = '▶'; } });
+          Music.preview(it.kind === 'link' ? it.link : 'mb:' + it.id, 0, 0, it.name).then(function () { bt.dataset.on = '1'; bt.textContent = '■'; }, function () { bt.textContent = '▶'; A.note('Couldn’t play that song'); });
+        };
+      });
+      $$('[data-buse]', el).forEach(function (bt) {
+        bt.onclick = function () {
+          var it = L.find(function (x) { return x.id === bt.dataset.buse; }); bt.disabled = true;
+          Music.useBank(it).then(function () { A.note('“' + it.name + '” added to your songs — choose where it plays below, then press Save'); drawBank(); draw(true, true); }, function (e) { bt.disabled = false; A.note((e && e.message) || 'Couldn’t add that song'); });
+        };
+      });
+      $$('[data-bdel]', el).forEach(function (bt) {
+        bt.onclick = function () { var it = L.find(function (x) { return x.id === bt.dataset.bdel; }); A.confirm('Take “' + it.name + '” out of the music bank? Schools that picked it won’t hear it anymore.', 'Take out', function () { MusicBank.remove(it.id).catch(function (e) { A.note((e && e.message) || 'Couldn’t remove it'); }); }); };
+      });
+      if (adm) {
+        var msg = { set textContent(t) { bankMsg = t; var m = $('#mbmsg', box); if (m) m.textContent = t; } };
+        $('#mbadd', el).onclick = function () { var v = $('#mburl', el).value.trim(); if (!v) return; msg.textContent = 'Adding…'; MusicBank.addLink(v).then(function () { msg.textContent = 'Added to the music bank.'; }, function (e) { msg.textContent = (e && e.message) || 'Couldn’t add that link'; }); };
+        $('#mbfile', el).onclick = function () { $('#mbfiles', el).click(); };
+        $('#mbfiles', el).onchange = async function (e) {
+          var fs = Array.prototype.slice.call(e.target.files || []), n = 0;
+          for (var i = 0; i < fs.length; i++) { try { await MusicBank.addFile(fs[i], function (p) { msg.textContent = 'Uploading ' + fs[i].name + '… ' + Math.round(p * 100) + '%'; }); n++; } catch (er) { A.note(er.message || 'Couldn’t add that file'); } }
+          msg.textContent = n ? n + ' song' + (n > 1 ? 's' : '') + ' added to the music bank.' : '';
+        };
+      }
+    }
     function draw(fromEvent, force) {
       Music.list().then(function (ls) {
         if (!box || !box.isConnected) return;
@@ -158,7 +205,7 @@
           return '<div class="item"><span class="mic' + (t.builtin ? ' bi' : '') + '" aria-hidden="true">' + (t.builtin ? '★' : '♫') + '</span><div class="grow"><b dir="auto">' + esc(t.name) + '</b>' + (t.builtin ? ' <span class="pill" style="font-size:11px">built-in</span>' : '<div class="small muted mwhere" data-st="' + t.id + '">' + whereText(t) + '</div>') + '</div><span class="small muted">' + mmss(t.duration) + '</span><button class="btn sm ghost" data-pl="' + t.id + '" aria-label="Listen">▶</button>' + (t.builtin ? '<span style="width:32px"></span>' : '<button class="x" data-del="' + t.id + '" aria-label="Delete song">✕</button>') + '</div>';
         }).join('') + (mine.length ? '' : '<p class="small muted" style="margin:6px 0 0">No songs of your own yet — the styles above are built in.</p>');
         $$('[data-pl]', box).forEach(function (bt) { bt.onclick = function () { if (bt.dataset.on) { Music.stop(); bt.dataset.on = ''; bt.textContent = '▶'; return; } var t = ls.find(function (x) { return x.id === bt.dataset.pl; }); bt.textContent = '…'; Music.preview(t.id, 0, 0, t.name).then(function () { bt.dataset.on = '1'; bt.textContent = '■'; }); }; });
-        $$('[data-del]', box).forEach(function (bt) { bt.onclick = function () { var t = ls.find(function (x) { return x.id === bt.dataset.del; }); A.confirm(t.link ? 'Remove “' + t.name + '” from your songs?' : 'Delete “' + t.name + '”' + (shared && t.where === 'school' ? ' from all your devices?' : ' from this device?'), t.link ? 'Remove' : 'Delete', function () { Object.keys(draft.slots).forEach(function (k) { if (draft.slots[k] && draft.slots[k].id === t.id) delete draft.slots[k]; }); Music.remove(t.id).then(function () { saved = JSON.stringify(Object.assign(JSON.parse(saved), { slots: Music.cfg().slots })); draw(); touch(); }); }); }; });
+        $$('[data-del]', box).forEach(function (bt) { bt.onclick = function () { var t = ls.find(function (x) { return x.id === bt.dataset.del; }); A.confirm(t.link || t.bank ? 'Remove “' + t.name + '” from your songs?' + (t.bank ? ' It stays in the music bank.' : '') : 'Delete “' + t.name + '”' + (shared && t.where === 'school' ? ' from all your devices?' : ' from this device?'), t.link || t.bank ? 'Remove' : 'Delete', function () { Object.keys(draft.slots).forEach(function (k) { if (draft.slots[k] && draft.slots[k].id === t.id) delete draft.slots[k]; }); Music.remove(t.id).then(function () { saved = JSON.stringify(Object.assign(JSON.parse(saved), { slots: Music.cfg().slots })); draw(); touch(); }); }); }; });
         var sb = $('#mslots', box); sb.innerHTML = '';
         function withRot(o, rot) { if (rot && rot.length) o.rot = rot.map(function (r) { return { id: r.id }; }); return o; }
         function trackOptions(sel) {

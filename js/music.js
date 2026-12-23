@@ -29,17 +29,18 @@
   function local() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } }
   function cfg() {
     var c = Object.assign({ on: true, vol: 0.7, autoplay: true, slots: {} }, local());
-    if (shared) { c.slots = shared.slots || {}; if (shared.autoplay != null) c.autoplay = shared.autoplay; c.links = shared.links || []; }
-    c.slots = c.slots || {}; c.links = c.links || [];
+    if (shared) { c.slots = shared.slots || {}; if (shared.autoplay != null) c.autoplay = shared.autoplay; c.links = shared.links || []; c.bank = shared.bank || []; }
+    c.slots = c.slots || {}; c.links = c.links || []; c.bank = c.bank || [];
     return c;
   }
   function saveLocal(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { } }
   function saveCfg(c) {
     if (!c.links) c.links = cfg().links;   // songs from YouTube, Spotify and SoundCloud stay unless they're removed
+    if (!c.bank) c.bank = cfg().bank;      // and so do songs picked from the music bank
     saveLocal(c); applyVol();
     if (sdb && canWrite) {
-      shared = { slots: c.slots || {}, autoplay: c.autoplay !== false, links: c.links || [] };
-      return sdb.doc('config/music').set({ slots: shared.slots, autoplay: shared.autoplay, links: shared.links, updated: Date.now() });
+      shared = { slots: c.slots || {}, autoplay: c.autoplay !== false, links: c.links || [], bank: c.bank || [] };
+      return sdb.doc('config/music').set({ slots: shared.slots, autoplay: shared.autoplay, links: shared.links, bank: shared.bank, updated: Date.now() });
     }
     return Promise.resolve();
   }
@@ -104,7 +105,15 @@
     dls[id].catch(function () { delete dls[id]; });
     return dls[id];
   }
-  function getBlob(id) { return getLocalBlob(id).catch(function () { return null; }).then(function (b) { if (b) return b; if (remote[id]) return download(id); return null; }); }
+  function isBank(id) { return /^mb:/.test(id || ''); }
+  var bankBlobs = {};
+  function getBlob(id) {
+    if (isBank(id)) {   // a song from the shared music bank: fetched once per visit
+      if (!bankBlobs[id]) { bankBlobs[id] = window.MusicBank ? MusicBank.blob(id.slice(3)) : Promise.reject(new Error('missing')); bankBlobs[id].catch(function () { delete bankBlobs[id]; }); }
+      return bankBlobs[id];
+    }
+    return getLocalBlob(id).catch(function () { return null; }).then(function (b) { if (b) return b; if (remote[id]) return download(id); return null; });
+  }
 
   /* all the songs: GishmaCard's built-in tunes, then yours */
   var peakCache = {};
@@ -118,6 +127,7 @@
       });
       Object.keys(remote).forEach(function (id) { if (!seen[id]) { var m = remote[id]; out.push({ id: id, name: m.name, duration: m.duration, peaks: m.peaks, added: m.added, size: m.size, where: 'school', notHere: true }); } });
       cfg().links.forEach(function (l) { out.push({ id: l.id, name: l.name, added: l.added, link: true, src: window.Stream ? Stream.kindOf(l.id) : '', where: 'link' }); });
+      cfg().bank.forEach(function (t) { out.push({ id: t.id, name: t.name, added: t.added, duration: t.duration, where: 'bank', bank: true }); });
       out.sort(function (a, b) { return (a.added || 0) - (b.added || 0); });
       return builtins().concat(out);
     });
@@ -268,8 +278,8 @@
   }
   function remove(id) {
     var c = cfg(), touched = false;
-    if (isLink(id)) {
-      c.links = c.links.filter(function (l) { return l.id !== id; });
+    if (isLink(id) || isBank(id)) {
+      c.links = c.links.filter(function (l) { return l.id !== id; }); c.bank = c.bank.filter(function (l) { return l.id !== id; });
       Object.keys(c.slots).forEach(function (k) { var sl = c.slots[k]; if (!sl) return; if (sl.rot) sl.rot = sl.rot.filter(function (r) { return r && r.id !== id; }); if (sl.id === id) { var nx = (sl.rot || [])[0]; if (nx) c.slots[k] = Object.assign({}, nx, { rot: sl.rot.slice(1) }); else delete c.slots[k]; } });
       if (cur && cur.key.indexOf(id + '|') === 0) stop(0.3);
       return saveCfg(c).then(changed);
@@ -340,6 +350,14 @@
   var openedThisLoad = false;
   window.Music = {
     SLOTS: SLOTS, MAXMB: MAXUP / 1048576, cfg: cfg, saveCfg: saveCfg, list: list, addFile: addFile, addLink: addLink, isLink: isLink, remove: remove, scene: scene, attach: attach,
+    // a song from the music bank joins this school's list (links become ordinary song links)
+    useBank: function (it) {
+      if (it.kind === 'link') return addLink(Stream.link(it.link), it.name);
+      var id = 'mb:' + it.id, c = cfg(); if (c.bank.some(function (t) { return t.id === id; })) return Promise.resolve({ id: id, dup: true });
+      var item = { id: id, name: it.name, added: Date.now(), duration: it.duration || 0 }; c.bank = c.bank.concat([item]);
+      return saveCfg(c).then(function () { changed(); return item; });
+    },
+    hasBank: function (it) { var c = cfg(); return it.kind === 'link' ? c.links.some(function (l) { return l.id === it.link; }) : c.bank.some(function (t) { return t.id === 'mb:' + it.id; }); },
     preview: function (id, start, end, name) { unlocked = true; tapHint(false); ctx() && AC.resume(); wanted = null; return play({ id: id, start: start, end: end, name: name }, false); },
     stop: function () { wanted = null; stop(0.3); }, position: position, playing: function () { return !!cur; },
     toggle: function () { var c = cfg(); c.on = !c.on; saveLocal(c); applyVol(); if (!c.on) tapHint(false); return c.on; },

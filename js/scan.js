@@ -196,7 +196,7 @@
           var Q = G0.questions[G0.q] || {};
           st.innerHTML = '<span class="pill ' + (G0.phase === 'open' ? 'open' : 'wait') + '">' + (G0.phase === 'open' ? 'Scanning open' : A.phaseName(G0.phase)) + '</span> <b>' + (G0.phase === 'lobby' ? 'Get ready' : 'Q' + (G0.q + 1) + '/' + G0.questions.length) + '</b>' +
             (G0.phase !== 'lobby' ? ' <span class="small muted" dir="auto">' + esc((Q.text || '').slice(0, 60)) + '</span>' : '');
-          if (A.owner) {
+          if (A.can('host')) {
             var act = A.nextAction(G0);
             ctl.innerHTML = (act ? '<button class="btn sm ' + act[2] + '" id="sact">' + act[0] + '</button>' : '') + (G0.phase === 'open' ? '<button class="btn sm ghost" id="srev">Finish & reveal</button>' : '');
             if ($('#sact', el)) $('#sact', el).onclick = function () { A.run(this, act[1]); };

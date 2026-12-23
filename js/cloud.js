@@ -104,8 +104,8 @@
   };
 
   /* the same small interface the app uses everywhere, scoped to one school */
-  Cloud.db = function (sid) {
-    var F = Cloud.M.fs, fs = Cloud.fs, pre = 'schools/' + sid + '/';
+  Cloud.db = function (sid) {   // sid null: the shared top level (the music bank)
+    var F = Cloud.M.fs, fs = Cloud.fs, pre = sid == null ? '' : 'schools/' + sid + '/';
     function snapDoc(s) { return { id: s.id, exists: s.exists(), data: function () { return s.data(); }, metadata: s.metadata }; }
     function snapQ(q) { var docs = q.docs.map(snapDoc); return { docs: docs, size: docs.length, empty: !docs.length, metadata: q.metadata, docChanges: function () { return q.docChanges(); } }; }
     function docRef(path) {
