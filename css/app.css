@@ -1066,3 +1066,4 @@ body[data-view="screen"] .adminbar{display:none}
 .crewnames .w.dq{background:rgba(239,68,68,.15);color:#b91c1c}
 @media (max-width:520px){.ctiles{grid-template-columns:1fr 1fr}.ctile{min-height:108px}}
 .crewmodal .ctiles{grid-template-columns:1fr 1fr}
+.mlsign{border:0;background:none;color:var(--b1,#4338CA);font:inherit;font-weight:800;text-decoration:underline;cursor:pointer;padding:0 2px}
