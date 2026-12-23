@@ -349,6 +349,11 @@
     renderDock();
     document.title = 'GishmaCard' + (s.school ? ' · ' + s.school : '');
     $('#modeLine').textContent = App.local ? (App.inClaude() ? 'Saved on this device only. Open it from your Claude account to share it between phones and the projector.' : 'Saved on this device only — this site isn’t connected to its database yet.') : (App.owner ? '' : App.crew ? '' : 'You can scan cards. The principal runs the game and finishes each round.');
+    if (App.cloud && !App.owner && !App.crew && !App.siteAdmin) {
+      var ml = $('#modeLine'), sb = document.createElement('button'); sb.type = 'button'; sb.className = 'mlsign'; sb.textContent = 'Principal? Sign in';
+      sb.onclick = function () { sb.disabled = true; Cloud.signInGoogle().then(function (u) { if (u) { ssSet('gc-guest', ''); location.href = location.pathname; } else sb.disabled = false; }, function (e) { console.error(e); sb.disabled = false; App.note('Sign-in didn’t work — try again.'); }); };
+      ml.appendChild(document.createTextNode(' ')); ml.appendChild(sb);
+    }
     $('#modeLine').hidden = !$('#modeLine').textContent;
   }
   App.renderHeader = renderHeader;
@@ -424,13 +429,14 @@
   function shell(main, inner) {
     main.innerHTML = '<section class="hero"><div>' + App.wm('he') + '<div style="margin:6px 0 18px">' + App.wm('en', 'font-size:clamp(20px,2.4vw,30px)') + '</div>' + inner + '</div><div aria-hidden="true" style="display:grid;place-items:center">' + App.fan('big float') + '</div></section>';
   }
-  function welcome(main, msg) {
+  function welcome(main, msg, scanFor) {
     return new Promise(function (resolve) {
       if (window.Music) Music.opening(true);
       main.innerHTML = '<section class="hero welcome"><span class="hshapes" aria-hidden="true"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i></span><div>' +
         '<div class="bh" dir="rtl" lang="he">' + App.bruchim() + '</div><div class="bh-en">Welcome to ' + App.wm('en', 'font-size:1.15em;vertical-align:-.12em') + '</div>' +
         '<p class="lead">A quiz game for the whole school. Every student holds up a card, teachers scan the room with a phone, and the classes compete on the big screen.</p>' + (msg ? '<p><b>' + esc(msg) + '</b></p>' : '') +
-        '<div class="rowx"><button class="btn gold big" id="gsign">Start — sign in with Google</button></div>' +
+        '<div class="rowx"><button class="btn gold big" id="gsign">' + (scanFor ? 'Principal — sign in with Google' : 'Start — sign in with Google') + '</button>' +
+        (scanFor ? '<button class="btn big" id="gscan" style="background:rgba(255,255,255,.16);color:#fff;box-shadow:none">📷 Scan cards' + (scanFor.name ? ' — <bdi>' + esc(scanFor.name) + '</bdi>' : '') + '</button>' : '') + '</div>' +
         '<p class="small" style="margin-top:12px;opacity:.88">For the person running the game. Teachers who only scan don’t need an account — they open the link you send them.</p><p class="small" id="gmsg" style="opacity:.9"></p><button type="button" class="linkbtn" id="gadmin">🛡️ Site admin</button></div>' +
         '<div aria-hidden="true" style="display:grid;place-items:center">' + App.fan('big float') + '</div>' + App.moshiach('m-hero') + '</section>' +
         '<div class="howsteps">' + [
@@ -440,6 +446,7 @@
           ['🏆', 'Classes win points', 'Points go to each class on the big screen. Achdus counts!']
         ].map(function (x, i) { return '<div class="hstep"><span class="hn">' + (i + 1) + '</span><span class="he">' + x[0] + '</span><b>' + x[1] + '</b><span class="small muted">' + x[2] + '</span></div>'; }).join('') + '</div>';
       $('#gadmin').onclick = function () { adminForm(main).then(resolve); };
+      if ($('#gscan')) $('#gscan').onclick = function () { ssSet('gc-guest', '1'); resolve('scan'); };
       $('#gsign').onclick = async function () {
         var b = this; b.disabled = true; $('#gmsg').textContent = '';
         try { var u = await Cloud.signInGoogle(); if (u) resolve(); }
@@ -582,6 +589,8 @@
       } else {
         var sid = linkSid || saved;
         if (!sid) { await welcome(main); return cloudBoot(main); }
+        // the plain link on a device that once scanned: ask — the principal signs in, a teacher goes on scanning
+        if (!linkSid && !ssGet('gc-guest') && !App.standalone()) { if (await welcome(main, null, { name: lsGet('ufz-school-name') || '' }) !== 'scan') return cloudBoot(main); }
         if (!Cloud.user) await Cloud.signInAnon();
         school = await Cloud.getSchool(sid);
         if (!school) { lsSet('ufz-school', ''); await welcome(main, 'That link doesn’t open a school. Ask your principal for the scanner link.'); return cloudBoot(main); }
@@ -600,7 +609,7 @@
     App.uid = safeSeg(Cloud.user.uid);
     App.email = Cloud.user.email || '';
     if (App.siteAdmin) { ssSet('gc-admin-sid', school.id); adminBar(school); }
-    else { lsSet('ufz-school', school.id); if (App.isOwnerUser) Cloud.noteOwnerEmail(school); }
+    else { lsSet('ufz-school', school.id); lsSet('ufz-school-name', school.name || ''); if (App.isOwnerUser) Cloud.noteOwnerEmail(school); }
     if (linkSid !== school.id) history.replaceState(null, '', location.pathname + '?s=' + encodeURIComponent(school.id) + location.hash);
     App.db = Cloud.db(school.id);
     await joinCrew(params, school);
